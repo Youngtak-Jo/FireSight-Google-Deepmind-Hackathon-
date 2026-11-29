@@ -39,6 +39,7 @@ import {
   buildRuleBasedCallTakerReply,
   formatIntakeChecklistForPrompt,
 } from './src/lib/kr119-intake.ts';
+import { withModelFallback } from './src/lib/gemini-fallback.ts';
 
 const PORT = Number(process.env.PORT) || 3000;
 const DATA_DIR = path.resolve(process.cwd(), '.data');
@@ -49,7 +50,7 @@ function getGeminiClient(): GoogleGenAI | null {
   if (!apiKey || apiKey === 'MY_GEMINI_API_KEY') {
     return null;
   }
-  return new GoogleGenAI({
+  const client = new GoogleGenAI({
     apiKey,
     httpOptions: {
       headers: {
@@ -57,6 +58,20 @@ function getGeminiClient(): GoogleGenAI | null {
       },
     },
   });
+  // 무료 등급 키는 gemini-4-argon 한도가 0(429)이라, 할당량 초과·모델 없음이면 대체 모델로 한 번 재시도
+  const logFallback = (from: string, to: string) =>
+    console.warn(`[gemini] ${from} 사용 불가(할당량·모델) → ${to} 로 대체`);
+  client.models.generateContent = withModelFallback(
+    client.models.generateContent.bind(client.models),
+    process.env,
+    logFallback
+  );
+  client.models.generateContentStream = withModelFallback(
+    client.models.generateContentStream.bind(client.models),
+    process.env,
+    logFallback
+  );
+  return client;
 }
 
 function getMapsApiKey(): string | null {
