@@ -40,6 +40,7 @@ import {
   formatIntakeChecklistForPrompt,
 } from './src/lib/kr119-intake.ts';
 import { withModelFallback } from './src/lib/gemini-fallback.ts';
+import { buildLocalAskAiAnswer } from './src/lib/ask-ai-local.ts';
 
 const PORT = Number(process.env.PORT) || 3000;
 const DATA_DIR = path.resolve(process.cwd(), '.data');
@@ -2324,41 +2325,25 @@ Keep it crisp, scannable, and grounded.`,
           `- Weather: ${incidentState.weather.temperatureCelsius}°C, RH ${incidentState.weather.relativeHumidity}%, Wind FROM ${incidentState.weather.windCardinalFrom} (${incidentState.weather.windSpeedKmh} km/h).`,
           `\nQuestion from ${questionEvt.speaker}: "${text.trim()}"`,
           `Format your response in clean Markdown using **bold** key facts and a compact GFM Markdown table when summarizing compartments, hazards, or people accountability. Do not include generic disclaimer boilerplate.`,
+          `반드시 한국어로 답하라. 소방 현장 용어(선착대, 구조대상자, 대응단계, 급기측·배기측, 차량 배치 위치 등)를 쓰고, 출처는 신고자 진술·현장 보고·도면·AI 추정으로 구분해 표기하라. 5줄 이내 요약 후 필요하면 표 1개.`,
         ].join('\n');
 
         const resp = await Promise.race([
           ai.models.generateContent({
-            model: 'gemini-3-flash-preview',
+            model: process.env.GEMINI_ASK_MODEL?.trim() || 'gemini-3.5-flash',
             contents: contextPrompt,
           }),
           new Promise<never>((_, reject) =>
-            setTimeout(() => reject(new Error('Ask AI timeout')), 3000)
+            setTimeout(() => reject(new Error('Ask AI timeout')), 20000)
           ),
         ]);
-        answerText = resp.text?.trim() || '';
+        answerText = resp.text?.trim() || buildLocalAskAiAnswer(incidentState, text.trim());
       } catch (err: any) {
         console.warn('Ask AI Gemini fallback:', err?.message || err);
-        answerText = [
-          `**Tactical Status Summary — ${incidentState.building?.name || 'Autoway Tower'} (REV #${incidentState.buildingRevision})**`,
-          '',
-          '| Floor / Compartment | Observed Status | Provenance | Tactical Note |',
-          '| :--- | :--- | :--- | :--- |',
-          `| **L3 Server Room 302** (\`f3-server\`) | **Active Flames + Black Smoke** | Caller + Sheet A-103 | **48 kWh LiFePO4 UPS**; dry-pipe status unconfirmed |`,
-          `| **L3 Central Corridor 3C** (\`f3-corridor\`) | **Smoke Only** (No Flames) | Caller Observation | Smoke banking toward East glazed partition |`,
-          `| **L3 East Startup Lab 305** (\`f3-east-lab\`) | **2 Founders Observed** | Caller Observation | Nearest access via **East Pressurized Stair B** |`,
-          `| **Accountability Total** | **${incidentState.peopleSummary.totalReported} Reported** | Caller + Security Log | **2** in L3 Lab 305 · **1** on L1 · **${incidentState.peopleSummary.unknownLocationCount}** unknown |`,
-        ].join('\n');
+        answerText = buildLocalAskAiAnswer(incidentState, text.trim());
       }
     } else {
-      answerText = [
-        `**Tactical Status Summary (Revision #${incidentState.buildingRevision})**`,
-        '',
-        '| Area / Metric | Status | Provenance |',
-        '| :--- | :--- | :--- |',
-        `| **L3 Server Room 302** | Active Flames + Black Smoke | Caller + Sheet A-103 (48 kWh LiFePO4 UPS) |`,
-        `| **L3 Corridor 3C** | Smoke Only (No Flames) | Caller Observation |`,
-        `| **People Accounted** | **${incidentState.peopleSummary.totalReported} total** (2 in L3 Lab 305, ${incidentState.peopleSummary.unknownLocationCount} unknown) | Caller + Security Log |`,
-      ].join('\n');
+      answerText = buildLocalAskAiAnswer(incidentState, text.trim());
     }
 
     const aiEvt: TimelineEvent = {
