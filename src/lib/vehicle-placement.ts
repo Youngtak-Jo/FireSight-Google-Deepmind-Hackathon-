@@ -164,6 +164,8 @@ export interface VehicleSpec {
   deployWidthM?: number;
   /** 차체 높이 (경광등 제외) — 높이 제한 확인용 */
   heightM?: number;
+  /** 경광등·지붕 장비 포함 높이 — 지하차도·지하주차장 진입 확인용 */
+  heightWithLightsM?: number;
 }
 
 export const VEHICLE_SPECS: Record<ResponseUnitKind | 'aerial', VehicleSpec> = {
@@ -171,15 +173,19 @@ export const VEHICLE_SPECS: Record<ResponseUnitKind | 'aerial', VehicleSpec> = {
   tanker: { lengthM: 8.5, widthM: 2.5, wheelbaseM: 4.6, frontOverhangM: 1.4, minTurnRadiusM: 8.5, label: '물탱크차' },
   rescue: { lengthM: 8.5, widthM: 2.5, wheelbaseM: 4.6, frontOverhangM: 1.4, minTurnRadiusM: 8.5, label: '구조공작차' },
   ambulance: { lengthM: 6.0, widthM: 2.1, wheelbaseM: 3.7, frontOverhangM: 0.9, minTurnRadiusM: 6.5, label: '구급차' },
-  // 지휘차: 서울소방 현장지휘차 = 현대 카운티 단축 (현대자동차 공식 제원: 전장 6,375·전폭 2,035·전고 2,795·
-  // 축거 3,350·앞 오버행 1,220mm). 최소회전반경은 공식 제원표에 없어 축거로 추정한 값 (6.5m).
+  // 지휘차: 서울소방 현장지휘차 = 현대 카운티 단축 (6인승 지휘 구성, 사진 속 은평10 차량 기준)
+  //  - 현대자동차 공식 제원: 전장 6,375 · 전폭 2,035 · 전고 2,795 · 축거 3,350 · 앞 오버행 1,220mm
+  //  - 최소회전반경 6.2m: 같은 축거(3,350mm)인 e-카운티 표준형(단축) 제원값 (장축은 7.4m)
+  //  - 경광등 포함 높이 약 2.9m: 차체 2,795 + 경광등 지지대 50~70 + 경광등 35mm 이하
+  //    (소방 중형지휘차 규격 예: 전고 3,100mm 이하 — 경남소방 2025)
   command: {
     lengthM: 6.375,
     widthM: 2.035,
     wheelbaseM: 3.35,
     frontOverhangM: 1.22,
-    minTurnRadiusM: 6.5,
+    minTurnRadiusM: 6.2,
     heightM: 2.8,
+    heightWithLightsM: 2.9,
     label: '지휘차 (현대 카운티 단축)',
   },
   investigation: { lengthM: 5.3, widthM: 1.9, wheelbaseM: 3.1, frontOverhangM: 0.9, minTurnRadiusM: 6.0, label: '화재조사차' },
