@@ -146,7 +146,9 @@ export async function searchEmergencyRooms(key: string, at: { lat: number; lng: 
         distanceM: Number(d.distance) || 0,
       };
       // 장례식장·주차장 등 병원 부속 장소는 뺀다
-      if (!Number.isFinite(h.lat) || /장례|주차|약국|매점|카페/.test(h.name)) continue;
+      // 동물병원·치과·한의원·의원급과 장례식장 등 부속 장소는 뺀다 (응급실 있는 병원급만)
+      if (!Number.isFinite(h.lat) || /동물|애견|펫|치과|한의|장례|주차|약국|매점|카페|의원$/.test(h.name)) continue;
+      if (!/병원|의료원|의료센터|응급/.test(h.name)) continue;
       if (!byName.has(h.name)) byName.set(h.name, h);
     }
   }
