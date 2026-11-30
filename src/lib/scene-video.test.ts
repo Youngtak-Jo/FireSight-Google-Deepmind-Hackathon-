@@ -162,3 +162,13 @@ test('영상에서 본 징후가 진압 전술 분석에 들어가 위험도를 
   // 3분 지난 영상 징후는 빠진다
   assert.equal(recentVideoSigns([f], T0 + 4 * 60_000).length, 0);
 });
+
+test('현장영상 담당 휴대폰 경보는 영상이 비추는 진입대에게 간다', () => {
+  n = 0;
+  const f = feed({ id: 'p1', unit: '영상담당', role: 'scene_video', targetUnit: '삼성펌프' });
+  const { created } = mergeAlerts([], f, frame({ signs: ['pulsing_smoke'] }), T0, ids);
+  assert.equal(created[0].unit, '삼성펌프');
+  assert.match(created[0].radio, /^삼성펌프, 삼성펌프, 여기 현장지휘대/);
+  const g = feed({ id: 'p2', unit: '영상담당', role: 'scene_video' });
+  assert.equal(mergeAlerts([], g, frame({ signs: ['pulsing_smoke'] }), T0, ids).created[0].unit, '영상담당');
+});

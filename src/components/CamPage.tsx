@@ -1,10 +1,11 @@
 import * as React from 'react';
 import { Camera, Film, Image as ImageIcon, Square, Video } from 'lucide-react';
-import { FEED_ROLE_LABEL, type FeedRole, type FrameAnalysis } from '../lib/scene-video';
+import type { FrameAnalysis } from '../lib/scene-video';
+import { ClipUploader } from './ClipUploader';
 
 /**
- * 웨어러블캠·현장영상 연결 페이지 (/cam)
- * 휴대폰 카메라(또는 웨어러블캠을 연결한 휴대폰)·녹화 영상에서 3초마다 한 장면을 서버로 보낸다.
+ * 현장영상 담당 휴대폰 연결 페이지 (/cam)
+ * 휴대폰 카메라·녹화 영상에서 3초마다 한 장면을 서버로 보낸다. 고프로(기록용) 영상은 활동 후 판독용으로 올린다.
  */
 const SEND_EVERY_MS = 3000;
 const MAX_W = 960;
@@ -47,7 +48,7 @@ export function CamPage() {
     }
   })();
   const [unit, setUnit] = React.useState<string>(saved.unit ?? '');
-  const [role, setRole] = React.useState<FeedRole>(saved.role ?? 'suppression_cam');
+  const [target, setTarget] = React.useState<string>(saved.target ?? '');
   const [member, setMember] = React.useState<string>(saved.member ?? '');
   const [loc, setLoc] = React.useState<string>(saved.loc ?? '');
   const [feedId, setFeedId] = React.useState<string | null>(saved.feedId ?? null);
@@ -63,17 +64,17 @@ export function CamPage() {
   const secure = window.isSecureContext;
 
   const persist = (id: string | null) =>
-    localStorage.setItem('firesight-cam', JSON.stringify({ unit, role, member, loc, feedId: id }));
+    localStorage.setItem('firesight-cam', JSON.stringify({ unit, target, member, loc, feedId: id }));
 
   const register = async (): Promise<string | null> => {
     if (!unit.trim()) {
-      setMsg('호출명(예: 삼성펌프)을 먼저 입력하세요.');
+      setMsg('촬영자 호출명(예: 영상담당1)을 먼저 입력하세요.');
       return null;
     }
     const r = await fetch('/api/feeds/register', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ feedId, unit, role, member, locationLabel: loc }),
+      body: JSON.stringify({ feedId, unit, role: 'scene_video', targetUnit: target, member, locationLabel: loc }),
     });
     const j = await r.json();
     if (!r.ok) {
@@ -170,46 +171,43 @@ export function CamPage() {
       <div className="mx-auto max-w-md">
         <div className="flex items-center gap-2">
           <Video className="h-5 w-5 text-sky-300" />
-          <h1 className="text-base font-bold">FireSight 현장 영상 연결</h1>
+          <h1 className="text-base font-bold">FireSight 현장영상 송출</h1>
         </div>
         <p className="mt-1 text-[12px] text-zinc-400">
-          웨어러블캠·현장영상을 3초마다 한 장면씩 지휘부로 보냅니다. AI가 위험 징후를 찾으면 지휘관이 무전으로 알려줍니다.
+          현장영상 담당 휴대폰 영상을 3초마다 한 장면씩 지휘부로 보냅니다. AI가 위험 징후를 찾으면 지휘관이 촬영 대상 진입대에 무전으로 알려줍니다.
         </p>
 
         <div className="mt-3 space-y-2">
-          <label className="block text-[12px]">
-            호출명 (무전 호출 부호)
-            <input
-              value={unit}
-              onChange={(e) => setUnit(e.target.value)}
-              placeholder="예: 삼성펌프, 삼성100"
-              disabled={mode !== 'idle'}
-              className="mt-0.5 w-full rounded-sm border border-zinc-700 bg-zinc-900 px-2 py-2 text-[15px]"
-            />
-          </label>
-          <label className="block text-[12px]">
-            영상 종류
-            <select
-              value={role}
-              onChange={(e) => setRole(e.target.value as FeedRole)}
-              disabled={mode !== 'idle'}
-              className="mt-0.5 w-full rounded-sm border border-zinc-700 bg-zinc-900 px-2 py-2 text-[15px]"
-            >
-              {(Object.keys(FEED_ROLE_LABEL) as FeedRole[]).map((r) => (
-                <option key={r} value={r}>
-                  {FEED_ROLE_LABEL[r]}
-                </option>
-              ))}
-            </select>
-          </label>
           <div className="grid grid-cols-2 gap-2">
             <label className="block text-[12px]">
-              대원 (선택)
-              <input value={member} onChange={(e) => setMember(e.target.value)} placeholder="예: 관창수" disabled={mode !== 'idle'} className="mt-0.5 w-full rounded-sm border border-zinc-700 bg-zinc-900 px-2 py-2 text-[14px]" />
+              촬영자 호출명
+              <input
+                value={unit}
+                onChange={(e) => setUnit(e.target.value)}
+                placeholder="예: 영상담당1"
+                disabled={mode !== 'idle'}
+                className="mt-0.5 w-full rounded-sm border border-zinc-700 bg-zinc-900 px-2 py-2 text-[15px]"
+              />
+            </label>
+            <label className="block text-[12px]">
+              촬영 대상 진입대
+              <input
+                value={target}
+                onChange={(e) => setTarget(e.target.value)}
+                placeholder="예: 삼성펌프"
+                disabled={mode !== 'idle'}
+                className="mt-0.5 w-full rounded-sm border border-zinc-700 bg-zinc-900 px-2 py-2 text-[15px]"
+              />
+            </label>
+          </div>
+          <div className="grid grid-cols-2 gap-2">
+            <label className="block text-[12px]">
+              촬영자 이름 (선택)
+              <input value={member} onChange={(e) => setMember(e.target.value)} placeholder="예: 소방교 김OO" disabled={mode !== 'idle'} className="mt-0.5 w-full rounded-sm border border-zinc-700 bg-zinc-900 px-2 py-2 text-[14px]" />
             </label>
             <label className="block text-[12px]">
               위치
-              <input value={loc} onChange={(e) => setLoc(e.target.value)} placeholder="예: 지하1층 북측 통로" className="mt-0.5 w-full rounded-sm border border-zinc-700 bg-zinc-900 px-2 py-2 text-[14px]" />
+              <input value={loc} onChange={(e) => setLoc(e.target.value)} placeholder="예: 북문 출입구" className="mt-0.5 w-full rounded-sm border border-zinc-700 bg-zinc-900 px-2 py-2 text-[14px]" />
             </label>
           </div>
         </div>
@@ -232,13 +230,17 @@ export function CamPage() {
             >
               <Camera className="h-5 w-5" /> 카메라 켜고 보내기
             </button>
-            {!secure && <div className="text-[11px] text-amber-300">실시간 카메라는 https 주소에서만 켜집니다. 아래 방법을 쓰세요.</div>}
+            {!secure && (
+              <div className="text-[11px] text-amber-300">
+                실시간 카메라는 https 주소에서만 켜집니다. 지휘부 화면의 '카메라 연결'에 나오는 https 주소로 다시 여세요.
+              </div>
+            )}
             <label className="inline-flex cursor-pointer items-center justify-center gap-2 rounded-sm border border-zinc-700 bg-zinc-900 py-3 text-[14px]">
               <ImageIcon className="h-5 w-5" /> 사진 찍어 보내기
               <input type="file" accept="image/*" capture="environment" className="hidden" onChange={(e) => e.target.files?.[0] && sendPhoto(e.target.files[0])} />
             </label>
             <label className="inline-flex cursor-pointer items-center justify-center gap-2 rounded-sm border border-zinc-700 bg-zinc-900 py-3 text-[14px]">
-              <Film className="h-5 w-5" /> 영상 파일로 시험
+              <Film className="h-5 w-5" /> 녹화 영상으로 송출 시험
               <input type="file" accept="video/*" className="hidden" onChange={(e) => e.target.files?.[0] && startFile(e.target.files[0])} />
             </label>
           </div>
@@ -257,6 +259,13 @@ export function CamPage() {
             <div className="text-[13px]">{analysis.summary}</div>
           </div>
         )}
+        <div className="mt-6 border-t border-zinc-800 pt-3">
+          <h2 className="text-[14px] font-bold text-violet-200">고프로 기록 영상 판독</h2>
+          <p className="mb-2 text-[11.5px] text-zinc-400">
+            진입대원이 나온 뒤 고프로 영상(고프로 앱으로 휴대폰에 받은 파일)을 고르면, 장면을 뽑아 AI가 내부 상황을 정리하고 교대 진입조 브리핑을 만듭니다.
+          </p>
+          <ClipUploader />
+        </div>
         {alerts.length > 0 && (
           <div className="mt-2 space-y-1">
             {alerts.map((a, i) => (
