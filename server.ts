@@ -71,6 +71,21 @@ import {
   type VideoFeed,
 } from './src/lib/scene-video.ts';
 import { assessVictimSearch } from './src/lib/victim-search.ts';
+import {
+  applyTelemetry,
+  assessCrewTracking,
+  COEX_CREW_DEMO,
+  crewAlertFeedId,
+  crewAlerts,
+  entryPointsFor,
+  markExit,
+  markMayday,
+  newCrewTracking,
+  registerCrew,
+  startEntry,
+  type CrewTelemetry,
+  type TrackedCrew,
+} from './src/lib/crew-tracking.ts';
 import { DEMO_CLIP, DEMO_VIDEO_FEEDS, DEMO_VIDEO_SCRIPT, demoFrameSvg } from './src/lib/scene-video-demo.ts';
 import { briefingAlertFields, summarizeClip, CLIP_MAX_FRAMES, mmss, type ClipReview } from './src/lib/clip-review.ts';
 import { execFileSync } from 'node:child_process';
@@ -398,6 +413,138 @@ function addClipFrameAnalysis(id: string, t: number, a: FrameAnalysis) {
 function stopVideoDemo() {
   for (const t of videoDemoTimers) clearTimeout(t);
   videoDemoTimers = [];
+}
+
+/* ───────────── 대원 휴대폰 위치 추적 → RIT (crew-tracking.ts) ───────────── */
+let crewDirty = false;
+let crewDemoTimer: NodeJS.Timeout | null = null;
+let lastCrewSaveAt = 0;
+
+/** 상태 저장·전술 재계산 없이 화면만 갱신 (1초마다 오는 위치용) */
+function broadcastCrewState(reason: string) {
+  const now = Date.now();
+  if (now - lastCrewSaveAt > 10_000) {
+    lastCrewSaveAt = now;
+    saveIncidentState(incidentState);
+  }
+  const payload = JSON.stringify({ type: 'incident_state', reason, state: incidentState });
+  for (const ws of syncClients) if (ws.readyState === WebSocket.OPEN) ws.send(payload);
+}
+
+function crewMember(id: string): TrackedCrew | undefined {
+  return incidentState.crewTracking?.members.find((m) => m.id === id);
+}
+
+function crewTick() {
+  const t = incidentState.crewTracking;
+  if (!t || !t.members.length) {
+    if (incidentState.crewAssessment) {
+      incidentState.crewAssessment = null;
+      crewDirty = true;
+    }
+  } else {
+    const now = Date.now();
+    const before = t.members.map((m) => m.status).join(',');
+    incidentState.crewAssessment = assessCrewTracking(incidentState, now);
+    const after = t.members.map((m) => m.status).join(',');
+    const { alerts, created } = crewAlerts(incidentState, incidentState.commandAlerts ?? [], now);
+    incidentState.commandAlerts = alerts.slice(-200);
+    for (const a of created) {
+      const evt: TimelineEvent = {
+        id: `${TACTICS_EVENT_PREFIX}crew-${a.id}`,
+        type: 'team_message',
+        speaker: '대원 위치 추적',
+        speakerRole: 'responder',
+        text: `🆘 ${a.title} — ${a.observed}. 위치 ${a.location}. ${a.command}${a.demo ? ' [시연]' : ''}`,
+        createdAt: new Date(now).toISOString(),
+        buildingRevision: incidentState.buildingRevision,
+      };
+      incidentState.timeline = upsertTimelineEvent(incidentState.timeline, evt).timeline;
+    }
+    if (before !== after || created.length) crewDirty = true;
+    // 위급·예비 상태면 경과 초가 화면에 보이도록 매초 갱신
+    if (t.members.some((m) => m.status !== 'active' && m.status !== 'exited' && m.status !== 'standby')) crewDirty = true;
+  }
+  if (crewDirty) {
+    crewDirty = false;
+    incidentState.revision += 1;
+    broadcastCrewState('crew_tracking');
+  }
+}
+setInterval(crewTick, 1000).unref();
+
+function stopCrewDemo(removeMembers = false) {
+  if (crewDemoTimer) clearInterval(crewDemoTimer);
+  crewDemoTimer = null;
+  if (removeMembers && incidentState.crewTracking) {
+    const ids = new Set(incidentState.crewTracking.members.filter((m) => m.demo).map((m) => m.id));
+    incidentState.crewTracking.members = incidentState.crewTracking.members.filter((m) => !m.demo);
+    const feeds = new Set([...ids].map(crewAlertFeedId));
+    incidentState.commandAlerts = (incidentState.commandAlerts ?? []).filter((a) => !feeds.has(a.feedId));
+    incidentState.timeline = incidentState.timeline.filter((e) => !(e.id.startsWith(`${TACTICS_EVENT_PREFIX}crew-`) && e.text.includes('[시연]')));
+    crewDirty = true;
+  }
+}
+
+/** 시연: 휴대폰 3대가 걸음·방향을 보내는 것처럼 0.5초마다 한 걸음씩 (방향 ±5° 흔들림) */
+function startCrewDemo() {
+  stopCrewDemo(true);
+  const now = Date.now();
+  const tracking = (incidentState.crewTracking ??= newCrewTracking(now));
+  const entries = entryPointsFor(incidentState);
+  const incidentId = incidentState.id;
+  let seed = 7;
+  const rand = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  type Run = { def: (typeof COEX_CREW_DEMO)[number]; seg: number; k: number; dir: 1 | -1; fallen: boolean; lastMotion: number };
+  const runs: Run[] = [];
+  for (const def of COEX_CREW_DEMO) {
+    const entry = entries.find((e) => e.id === def.entryId) ?? entries[0];
+    if (!entry) continue;
+    const m = registerCrew(tracking, { id: def.id, unit: def.unit, role: def.role, buddyId: def.buddyId, demo: true }, now);
+    m.headingSource = 'fused';
+    m.battery = 0.6 + rand() * 0.35;
+    startEntry(m, entry, now - def.headStartSec * 1000);
+    runs.push({ def, seg: 0, k: 0, dir: 1, fallen: false, lastMotion: now });
+  }
+  const stepOnce = (r: Run, t: number) => {
+    const m = crewMember(r.def.id);
+    if (!m) return;
+    const tel: CrewTelemetry = { at: t, headingSource: 'fused', battery: m.battery };
+    if (r.fallen) {
+      tel.lastMotionAt = r.lastMotion;
+    } else {
+      const path = r.def.path;
+      const [h, n] = path[r.seg];
+      const heading = (r.dir === 1 ? h : h + 180) + (rand() - 0.5) * 10;
+      tel.steps = [{ t, headingDeg: heading, lengthM: 0.55 + rand() * 0.1 }];
+      tel.lastMotionAt = t;
+      r.lastMotion = t;
+      r.k += 1;
+      if (r.k >= n) {
+        r.k = 0;
+        const nextSeg = r.seg + r.dir;
+        if (nextSeg >= 0 && nextSeg < path.length) r.seg = nextSeg;
+        else if (r.def.end === 'loop') r.dir = r.dir === 1 ? -1 : 1;
+        else {
+          r.fallen = true;
+          if (r.def.end === 'fall') tel.fall = { t, peakG: 3.6 };
+        }
+      }
+    }
+    applyTelemetry(m, tel, { scene: incidentState.scene, origin: incidentState.building?.coordinates, now: t });
+  };
+  // 이미 지나간 시간(headStart) 만큼 먼저 걸어 둔다
+  for (const r of runs) {
+    for (let i = 0; i < r.def.headStartSec * 2 && !r.fallen; i++) stepOnce(r, now - r.def.headStartSec * 1000 + i * 500);
+  }
+  crewDemoTimer = setInterval(() => {
+    if (incidentState.id !== incidentId) return stopCrewDemo();
+    const t = Date.now();
+    for (const r of runs) stepOnce(r, t);
+    crewDirty = true;
+  }, 500);
+  crewDirty = true;
+  crewTick();
 }
 
 function startVideoDemo() {
@@ -2957,6 +3104,129 @@ Keep it crisp, scannable, and grounded.`,
       .filter((n): n is os.NetworkInterfaceInfo => !!n && n.family === 'IPv4' && !n.internal)
       .map((n) => n.address);
     res.json({ ips, httpPort: PORT, httpsPort: httpsPortInUse });
+  });
+
+  /* ── 대원 위치 추적 (개인 휴대전화) ── */
+  const finiteOr = (v: unknown, d: number) => (typeof v === 'number' && Number.isFinite(v) ? v : d);
+  const cleanTelemetry = (b: any): CrewTelemetry => {
+    const tel: CrewTelemetry = { at: finiteOr(b?.at, Date.now()) };
+    if (Array.isArray(b?.steps))
+      tel.steps = b.steps
+        .slice(0, 300)
+        .filter((s: any) => s && Number.isFinite(s.headingDeg))
+        .map((s: any) => ({ t: finiteOr(s.t, tel.at), headingDeg: s.headingDeg, lengthM: finiteOr(s.lengthM, 0.6) }));
+    if (Number.isFinite(b?.crawlSec)) tel.crawlSec = Math.max(0, Math.min(120, b.crawlSec));
+    if (b?.gps && Number.isFinite(b.gps.lat) && Number.isFinite(b.gps.lng) && Number.isFinite(b.gps.accuracyM))
+      tel.gps = { lat: b.gps.lat, lng: b.gps.lng, accuracyM: b.gps.accuracyM, t: finiteOr(b.gps.t, tel.at) };
+    if (Number.isFinite(b?.lastMotionAt)) tel.lastMotionAt = b.lastMotionAt;
+    if (b?.fall && Number.isFinite(b.fall.peakG)) tel.fall = { t: finiteOr(b.fall.t, tel.at), peakG: b.fall.peakG };
+    if (Number.isFinite(b?.battery)) tel.battery = b.battery;
+    if (['fused', 'compass', 'unknown'].includes(b?.headingSource)) tel.headingSource = b.headingSource;
+    if (typeof b?.headingDisturbed === 'boolean') tel.headingDisturbed = b.headingDisturbed;
+    if (Number.isFinite(b?.floorDelta)) tel.floorDelta = Math.sign(b.floorDelta);
+    if (Number.isFinite(b?.floorSet)) tel.floorSet = Math.round(b.floorSet);
+    if (b?.atStair === true) tel.atStair = true;
+    return tel;
+  };
+  const crewView = (m: TrackedCrew) => {
+    const plan = incidentState.crewAssessment?.plans.find((p) => p.memberId === m.id);
+    const room = incidentState.crewAssessment?.rollCall.find((r) => r.id === m.id);
+    return { id: m.id, unit: m.unit, role: m.role, status: m.status, floor: m.floor, errM: m.errM, place: room?.place ?? null, entry: m.entry?.label ?? null, distanceM: Math.round(m.distanceM), mayday: !!m.maydayAt, rit: plan ? { radio: plan.selfRescueRadio } : null };
+  };
+
+  app.get('/api/crew', (_req, res) => {
+    const units = [...new Set(incidentState.scene.stagingCandidates.flatMap((c) => (c.units ?? []).filter((u) => u.kind === 'pump' || u.kind === 'rescue' || u.kind === 'tanker').map((u) => u.callSign)))];
+    res.json({
+      building: incidentState.building?.name ?? null,
+      entryPoints: entryPointsFor(incidentState),
+      floors: incidentState.scene.floors.map((f) => ({ level: f.level, name: f.name })),
+      units,
+      tracking: incidentState.crewTracking ?? null,
+      assessment: incidentState.crewAssessment ?? null,
+      serverTime: Date.now(),
+    });
+  });
+
+  app.post('/api/crew/register', (req, res) => {
+    const { unit, role, name, id } = req.body || {};
+    if (typeof unit !== 'string' || !unit.trim() || typeof role !== 'string' || !role.trim()) {
+      res.status(400).json({ error: '소속 차량과 임무를 입력해 주세요.' });
+      return;
+    }
+    const tracking = (incidentState.crewTracking ??= newCrewTracking());
+    const memberId = typeof id === 'string' && /^crew-[a-z0-9]{6,20}$/.test(id) ? id : `crew-${crypto.randomUUID().replace(/-/g, '').slice(0, 10)}`;
+    const m = registerCrew(tracking, { id: memberId, unit: unit.trim().slice(0, 20), role: role.trim().slice(0, 20), name: typeof name === 'string' && name.trim() ? name.trim().slice(0, 20) : undefined });
+    crewDirty = true;
+    res.json({ ok: true, member: crewView(m), entryPoints: entryPointsFor(incidentState) });
+  });
+
+  app.post('/api/crew/:id/enter', (req, res) => {
+    const m = crewMember(req.params.id);
+    const entry = entryPointsFor(incidentState).find((e) => e.id === req.body?.entryId);
+    if (!m || !entry) {
+      res.status(404).json({ error: '대원 또는 진입 지점을 찾을 수 없습니다.' });
+      return;
+    }
+    startEntry(m, entry);
+    crewDirty = true;
+    crewTick();
+    res.json({ ok: true, member: crewView(m) });
+  });
+
+  app.post('/api/crew/:id/telemetry', (req, res) => {
+    const m = crewMember(req.params.id);
+    if (!m) {
+      res.status(404).json({ error: '등록되지 않은 대원입니다. 다시 등록해 주세요.' });
+      return;
+    }
+    applyTelemetry(m, cleanTelemetry(req.body), { scene: incidentState.scene, origin: incidentState.building?.coordinates });
+    crewDirty = true;
+    res.json({ ok: true, member: crewView(m), serverTime: Date.now() });
+  });
+
+  app.post('/api/crew/:id/mayday', (req, res) => {
+    const m = crewMember(req.params.id);
+    if (!m) {
+      res.status(404).json({ error: '등록되지 않은 대원입니다.' });
+      return;
+    }
+    markMayday(m, Date.now(), req.body?.on !== false);
+    crewTick();
+    crewDirty = true;
+    res.json({ ok: true, member: crewView(m) });
+  });
+
+  app.post('/api/crew/:id/exit', (req, res) => {
+    const m = crewMember(req.params.id);
+    if (!m) {
+      res.status(404).json({ error: '등록되지 않은 대원입니다.' });
+      return;
+    }
+    markExit(m);
+    crewDirty = true;
+    crewTick();
+    res.json({ ok: true, member: crewView(m) });
+  });
+
+  app.post('/api/crew/:id/remove', (req, res) => {
+    if (incidentState.crewTracking) incidentState.crewTracking.members = incidentState.crewTracking.members.filter((m) => m.id !== req.params.id);
+    crewDirty = true;
+    res.json({ ok: true });
+  });
+
+  app.post('/api/crew/demo/start', (_req, res) => {
+    if (!incidentState.building) {
+      res.status(400).json({ error: '사건이 없습니다. 코엑스 데모를 먼저 시작해 주세요.' });
+      return;
+    }
+    startCrewDemo();
+    res.json({ ok: true });
+  });
+
+  app.post('/api/crew/demo/stop', (_req, res) => {
+    stopCrewDemo(true);
+    crewTick();
+    res.json({ ok: true });
   });
 
   app.post('/api/feeds/demo/start', (_req, res) => {

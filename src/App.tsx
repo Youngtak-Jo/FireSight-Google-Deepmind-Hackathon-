@@ -16,6 +16,7 @@ import {
   Siren,
   Swords,
   Video,
+  Footprints,
 } from 'lucide-react';
 import { ConversationTimeline } from './components/ConversationTimeline';
 import { ThreeSceneWorkspace, type Selected3DElement } from './components/ThreeSceneWorkspace';
@@ -23,6 +24,7 @@ import { MapWorkspace } from './components/MapWorkspace';
 import { MdtWorkspace } from './components/MdtWorkspace';
 import { TacticsWorkspace } from './components/TacticsWorkspace';
 import { VideoCommandWorkspace } from './components/VideoCommandWorkspace';
+import { CrewTrackingWorkspace } from './components/CrewTrackingWorkspace';
 import { BuildingReferenceView } from './components/BuildingReferenceView';
 import { CallerPerspectiveView } from './components/CallerPerspectiveView';
 import { Kr119IntakeChecklist } from './components/Kr119IntakeChecklist';
@@ -66,9 +68,9 @@ export default function App() {
   const [responderName, setResponderName] = React.useState<string>('펌프차 1 · 현장대원');
 
   // Workspace view mode (3D Scene, Building & Reference Photos, or Google Map)
-  const [workspaceMode, setWorkspaceMode] = React.useState<'3d' | 'building' | 'map' | 'live' | 'mdt' | 'tactics' | 'video'>('3d');
+  const [workspaceMode, setWorkspaceMode] = React.useState<'3d' | 'building' | 'map' | 'live' | 'mdt' | 'tactics' | 'video' | 'crew'>('3d');
   // Mobile tab when on narrow screens
-  const [mobileTab, setMobileTab] = React.useState<'timeline' | '3d' | 'building' | 'map' | 'mdt' | 'tactics' | 'video'>('timeline');
+  const [mobileTab, setMobileTab] = React.useState<'timeline' | '3d' | 'building' | 'map' | 'mdt' | 'tactics' | 'video' | 'crew'>('timeline');
 
   // Resizable left panel width percentage (scene gets most of the width by default: 36% chat / 64% scene)
   const [leftWidthPct, setLeftWidthPct] = React.useState<number>(36);
@@ -309,7 +311,7 @@ export default function App() {
 
   // 데스크톱 화면 전환 탭: 모바일 탭 상태(mobileTab)가 '3d' 등으로 남아 있으면 데스크톱에서도
   // 3D 화면이 고정되어 다른 탭이 안 열리는 문제가 있어, 데스크톱 전환 시 모바일 탭도 함께 맞춘다.
-  const switchDesktopWorkspace = React.useCallback((mode: '3d' | 'building' | 'map' | 'live' | 'mdt' | 'tactics' | 'video') => {
+  const switchDesktopWorkspace = React.useCallback((mode: '3d' | 'building' | 'map' | 'live' | 'mdt' | 'tactics' | 'video' | 'crew') => {
     setWorkspaceMode(mode);
     setMobileTab(mode === 'live' ? 'timeline' : mode);
   }, []);
@@ -691,6 +693,17 @@ export default function App() {
               <Video className="h-3.5 w-3.5" />
               영상
             </button>
+            <button
+              type="button"
+              onClick={() => setMobileTab('crew')}
+              data-testid="mobile-tab-crew"
+              className={`flex-1 inline-flex items-center justify-center gap-1 rounded-sm py-1 text-xs font-medium ${
+                mobileTab === 'crew' ? 'bg-fuchsia-500 text-zinc-950 font-semibold' : (incident.crewAssessment?.emergencies ? 'text-fuchsia-300 animate-pulse' : 'text-zinc-400')
+              }`}
+            >
+              <Footprints className="h-3.5 w-3.5" />
+              대원
+            </button>
           </div>
 
           {/* Left Pane: Chronological Conversation & Research Trace Timeline */}
@@ -842,6 +855,24 @@ export default function App() {
                     </span>
                   )}
                 </button>
+                <button
+                  type="button"
+                  onClick={() => switchDesktopWorkspace('crew')}
+                  data-testid="workspace-mode-crew"
+                  className={`inline-flex items-center gap-1.5 rounded-sm px-2.5 py-1 text-xs font-medium transition ${
+                    workspaceMode === 'crew'
+                      ? 'bg-fuchsia-500 text-zinc-950 font-semibold'
+                      : 'bg-zinc-900 text-zinc-300 hover:bg-zinc-800'
+                  }`}
+                >
+                  <Footprints className="h-3.5 w-3.5 text-fuchsia-300" />
+                  대원 위치·RIT
+                  {(incident.crewAssessment?.emergencies ?? 0) > 0 && (
+                    <span className="ml-0.5 animate-pulse rounded-full bg-fuchsia-600 px-1.5 text-[10px] font-bold text-white">
+                      {incident.crewAssessment?.emergencies}
+                    </span>
+                  )}
+                </button>
               </div>
             </div>
 
@@ -914,6 +945,12 @@ export default function App() {
               {((workspaceMode === 'video' && mobileTab === 'timeline') || mobileTab === 'video') && (
                 <div className="w-full h-full overflow-hidden">
                   <VideoCommandWorkspace incident={incident} by={perspective === 'responder' ? responderName : '현장지휘대'} />
+                </div>
+              )}
+
+              {((workspaceMode === 'crew' && mobileTab === 'timeline') || mobileTab === 'crew') && (
+                <div className="w-full h-full overflow-hidden">
+                  <CrewTrackingWorkspace incident={incident} by={perspective === 'responder' ? responderName : '현장지휘대'} />
                 </div>
               )}
 

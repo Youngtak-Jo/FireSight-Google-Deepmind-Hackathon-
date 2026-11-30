@@ -74,7 +74,7 @@ export function mmss(sec: number): string {
   return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
 }
 
-const PRI: Record<AlertPriority, number> = { evacuate: 0, urgent: 1, important: 2, info: 3 };
+const PRI: Record<AlertPriority, number> = { mayday: -1, evacuate: 0, urgent: 1, important: 2, info: 3 };
 
 /** 판독 결과를 시간순 발견 사항·다음 진입조 권고·무전 문구로 묶는다 */
 export function summarizeClip(review: Pick<ClipReview, 'unit' | 'role' | 'entryLabel' | 'entryNo' | 'frames'>): ClipBriefing {

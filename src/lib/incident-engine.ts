@@ -3,6 +3,7 @@ export type Perspective = 'dispatcher' | 'caller' | 'responder';
 import type { StagingSite, PlacementAssessment, HydrantState } from './vehicle-placement.ts';
 import type { TacticsAssessment, TacticsObservations } from './fire-tactics.ts';
 import type { VideoFeed, CommandAlert } from './scene-video.ts';
+import type { CrewTrackingState, CrewTrackingAssessment } from './crew-tracking.ts';
 import type { ClipReview } from './clip-review.ts';
 import type { VictimSearchAssessment } from './victim-search.ts';
 
@@ -387,6 +388,10 @@ export interface IncidentState {
   clipReviews?: ClipReview[];
   /** 피난심리 반영 구조대상자 위치 확률 추정 (victim-search.ts) */
   victimSearch?: VictimSearchAssessment | null;
+  /** 대원 휴대폰 위치 추적 (crew-tracking.ts) */
+  crewTracking?: CrewTrackingState | null;
+  /** 대원 상태·RIT 안내 (서버가 1초마다 다시 계산) */
+  crewAssessment?: CrewTrackingAssessment | null;
   callState: {
     active: boolean;
     muted: boolean;
