@@ -187,3 +187,12 @@ test('같은 도로라도 서행(앞지르기)과 정체(길 터주기)는 따�
   const kinds = a.maneuvers.filter((m) => m.road === '테헤란로').map((m) => m.kind);
   assert.deepEqual(kinds, ['overtake', 'yield']);
 });
+
+test('서울 버스전용차로 코드: 017 중앙, 005 가로변', async () => {
+  const { laneTypeOf } = await import('./bus-lanes.ts');
+  assert.equal(laneTypeOf({ A058_KND_C: '017', A058_KND2_: '001' }), '중앙');
+  assert.equal(laneTypeOf({ A058_KND_C: '005', A058_KND2_: '004' }), '가로변');
+  const idx = new BusLaneIndex([{ type: '가로변', points: [[127.0, 37.6], [127.01, 37.6]] }]);
+  // 가로변 차선은 경로 중심선에서 18m 떨어져 있어도 겹친 것으로 본다
+  assert.ok(idx.coverage([[127.0, 37.60016], [127.01, 37.60016]]).curb > 0.9);
+});

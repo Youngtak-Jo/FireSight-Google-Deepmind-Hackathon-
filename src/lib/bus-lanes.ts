@@ -133,8 +133,16 @@ export function projectorFromPrj(prj: string | null): (x: number, y: number) => 
 // ---------------------------------------------------------------------------
 // 종류 판별: 속성 중 '중앙'·'가로변' 글자가 든 값으로
 
-/** 코드로 종류를 정하는 규칙 — 실제 자료로 확인한 뒤 채운다 (예: { field: 'A058_KND_C', central: ['017'], curb: ['005'] }) */
-export const BUS_LANE_CODE_RULE: { field: string; central: string[]; curb: string[] } | null = null;
+/**
+ * 코드로 종류를 정하는 규칙 — 2026-02-13 자료(A058_L)로 확인 (2026-11-30):
+ *  A058_KND_C '017' = 중앙버스전용차로: 강남대로(신논현)·천호대로(장한평)·도봉미아로(미아사거리)·종로(종로3가)·송파대로(가락시장) 모두 017
+ *  A058_KND_C '005' = 가로변 버스전용차로: 을지로(을지로입구)·퇴계로(회현)·영동대로(코엑스) 모두 005
+ */
+export const BUS_LANE_CODE_RULE: { field: string; central: string[]; curb: string[] } | null = {
+  field: 'A058_KND_C',
+  central: ['017'],
+  curb: ['005'],
+};
 
 export function laneTypeOf(row: Record<string, string>): BusLaneType {
   const rule = BUS_LANE_CODE_RULE as { field: string; central: string[]; curb: string[] } | null;
@@ -267,11 +275,34 @@ export class BusLaneIndex {
     return best;
   }
 
+  /** 점에서 종류별로 가장 가까운 전용차로까지 거리(m) */
+  nearestByType(lng: number, lat: number): { central: number; curb: number } {
+    const gx = Math.floor(lng / CELL);
+    const gy = Math.floor(lat / CELL);
+    const mx = 111320 * Math.cos((lat * Math.PI) / 180);
+    const my = 110540;
+    const best = { central: Infinity, curb: Infinity };
+    for (let dx = -1; dx <= 1; dx++)
+      for (let dy = -1; dy <= 1; dy++) {
+        for (const s of this.grid.get(`${gx + dx}:${gy + dy}`) ?? []) {
+          if (s.type === '미상') continue;
+          const ax = (s.a[0] - lng) * mx, ay = (s.a[1] - lat) * my;
+          const bx = (s.b[0] - lng) * mx, by = (s.b[1] - lat) * my;
+          const vx = bx - ax, vy = by - ay;
+          const t = Math.max(0, Math.min(1, -(ax * vx + ay * vy) / (vx * vx + vy * vy || 1e-9)));
+          const d = Math.hypot(ax + t * vx, ay + t * vy);
+          const k = s.type === '중앙' ? 'central' : 'curb';
+          if (d < best[k]) best[k] = d;
+        }
+      }
+    return best;
+  }
+
   /**
-   * 선(위경도 점들)이 전용차로를 따라가는 비율. 약 20m마다 점을 찍어 15m 안에 전용차로가 있으면 겹친 것으로 본다.
-   * 반환: 중앙·가로변 각각의 비율 (0~1)
+   * 선(위경도 점들)이 전용차로를 따라가는 비율. 약 20m마다 점을 찍어,
+   * 중앙차로는 15m, 가로변(길 가장자리라 도로 중심선에서 더 멂)은 22m 안에 있으면 겹친 것으로 본다.
    */
-  coverage(line: Array<[number, number]>, toleranceM = 15): { central: number; curb: number } {
+  coverage(line: Array<[number, number]>, toleranceM = 15, curbToleranceM = 22): { central: number; curb: number } {
     let total = 0, central = 0, curb = 0;
     for (let i = 1; i < line.length; i++) {
       const [x0, y0] = line[i - 1];
@@ -280,12 +311,10 @@ export class BusLaneIndex {
       const steps = Math.max(1, Math.round(segM / 20));
       for (let s = 0; s < steps; s++) {
         const t = (s + 0.5) / steps;
-        const hit = this.nearest(x0 + (x1 - x0) * t, y0 + (y1 - y0) * t);
+        const d = this.nearestByType(x0 + (x1 - x0) * t, y0 + (y1 - y0) * t);
         total += 1;
-        if (hit && hit.distM <= toleranceM) {
-          if (hit.type === '중앙') central += 1;
-          else if (hit.type === '가로변') curb += 1;
-        }
+        if (d.central <= toleranceM) central += 1;
+        else if (d.curb <= curbToleranceM) curb += 1;
       }
     }
     return total ? { central: central / total, curb: curb / total } : { central: 0, curb: 0 };
