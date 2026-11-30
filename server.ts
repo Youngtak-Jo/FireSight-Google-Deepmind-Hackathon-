@@ -2156,6 +2156,10 @@ Keep it crisp, scannable, and grounded.`,
     const egenKey = process.env.EGEN_API_KEY?.trim();
     const lat = Number(req.query.lat ?? incidentState.building?.coordinates.lat);
     const lng = Number(req.query.lng ?? incidentState.building?.coordinates.lng);
+    if (!Number.isFinite(lat) || !Number.isFinite(lng)) {
+      res.status(400).json({ error: '사건 위치가 아직 없습니다. 출동 지령(사건)을 먼저 여세요.' });
+      return;
+    }
     let egenError: string | null = null;
     // 1) 국립중앙의료원 응급의료기관 + 실시간 가용병상 (인증키가 있을 때)
     if (egenKey && !/MY_|YOUR_/.test(egenKey)) {
