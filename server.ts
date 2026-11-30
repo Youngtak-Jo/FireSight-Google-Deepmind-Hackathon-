@@ -44,6 +44,8 @@ import { buildLocalAskAiAnswer } from './src/lib/ask-ai-local.ts';
 import { applyPlacementReview } from './src/lib/placement-review.ts';
 import { hydrantDb, hydrantStateNear, loadHydrants } from './src/lib/hydrant-source.ts';
 import type { PedestrianLevel } from './src/lib/vehicle-placement.ts';
+import { busLaneDb, loadBusLanes, fetchKakaoAlternatives, searchEmergencyRooms } from './src/lib/mdt-source.ts';
+import { parseKakaoRoutes, planEmergencyRoute, type Mission, type VehicleKind } from './src/lib/emergency-routing.ts';
 
 const PORT = Number(process.env.PORT) || 3000;
 const DATA_DIR = path.resolve(process.cwd(), '.data');
@@ -2121,6 +2123,113 @@ Keep it crisp, scannable, and grounded.`,
     res.json({ status: hydrantDb.status, message: hydrantDb.message });
   });
 
+  // ---------------------------------------------------------------------------
+  // MDT: 긴급자동차 경로 안내 (도로교통법 제29·30조 특례 반영)
+  app.get('/api/mdt/bus-lanes/status', (_req, res) => {
+    res.json({
+      status: busLaneDb.status,
+      message: busLaneDb.message,
+      counts: busLaneDb.counts,
+      fields: busLaneDb.fields,
+      sample: busLaneDb.sample,
+      prj: busLaneDb.prj,
+    });
+  });
+
+  app.get('/api/mdt/hospitals', async (req, res) => {
+    const key = process.env.KAKAO_REST_API_KEY;
+    const lat = Number(req.query.lat ?? incidentState.building?.coordinates.lat);
+    const lng = Number(req.query.lng ?? incidentState.building?.coordinates.lng);
+    if (!key || /MY_|YOUR_/.test(key)) {
+      res.status(400).json({ error: '카카오 키가 없어 병원을 찾을 수 없습니다.' });
+      return;
+    }
+    try {
+      const hits = await searchEmergencyRooms(key, { lat, lng });
+      res.json({ hospitals: hits.slice(0, 8), note: '응급실 수용 가능 여부·병상은 구급상황관리센터 또는 E-gen으로 확인' });
+    } catch (err: any) {
+      res.status(502).json({ error: String(err?.message || err) });
+    }
+  });
+
+  const mdtCache = new Map<string, { at: number; body: unknown }>();
+  app.post('/api/mdt/route', async (req, res) => {
+    const key = process.env.KAKAO_REST_API_KEY;
+    const { callSign, mission = 'dispatch', hospital } = req.body || {};
+    const units = incidentState.scene.stagingCandidates.flatMap((s) => (s.units ?? []).map((u) => ({ u, s })));
+    const hit = units.find((x) => x.u.callSign === callSign);
+    if (!hit) {
+      res.status(404).json({ error: '그 호출명의 출동 차량이 없습니다.' });
+      return;
+    }
+    if (!key || /MY_|YOUR_/.test(key)) {
+      res.status(400).json({ error: '카카오 키가 없어 경로를 받을 수 없습니다.' });
+      return;
+    }
+    const stations = incidentState.building?.nearbyStations ?? [];
+    const station =
+      stations.find((st) => st.name.includes(hit.u.callSign)) ??
+      (hit.u.kind === 'command' ? stations.find((st) => st.name.includes('지휘차')) : undefined);
+    const m: Mission = mission === 'transport' ? 'transport' : 'dispatch';
+    let origin: { lat: number; lng: number; label: string } | null = null;
+    let destination: { lat: number; lng: number; label: string } | null = null;
+    if (m === 'dispatch') {
+      if (station) origin = { ...station.coordinates, label: station.name.split(' (')[0] };
+      destination = { ...hit.s.coordinates, label: hit.s.label.split('—')[0].trim() };
+    } else {
+      origin = { ...hit.s.coordinates, label: hit.s.label.split('—')[0].trim() };
+      if (hospital && Number.isFinite(Number(hospital.lat)) && Number.isFinite(Number(hospital.lng))) {
+        destination = { lat: Number(hospital.lat), lng: Number(hospital.lng), label: String(hospital.name || '병원') };
+      }
+    }
+    if (!origin || !destination) {
+      res.status(400).json({ error: m === 'dispatch' ? '출발 센터 위치를 찾지 못했습니다.' : '이송할 병원을 먼저 고르세요.' });
+      return;
+    }
+    const kind = hit.u.kind as VehicleKind;
+    const cacheKey = `${callSign}|${m}|${destination.lat},${destination.lng}`;
+    const cached = mdtCache.get(cacheKey);
+    if (cached && Date.now() - cached.at < 30000) {
+      res.json(cached.body);
+      return;
+    }
+    try {
+      const raw = await fetchKakaoAlternatives(key, origin, destination, kind);
+      const routes = parseKakaoRoutes(raw);
+      const plan = planEmergencyRoute(routes, { mission: m, vehicleKind: kind, busLanes: busLaneDb.index });
+      if (!plan) {
+        res.status(502).json({ error: '카카오에서 경로를 받지 못했습니다.' });
+        return;
+      }
+      // 마지막 골목: 배치 위치 검토의 회전 진입 결과 중 이 차종
+      const turn = m === 'dispatch' ? hit.s.placement?.turnChecks.find((t) => t.kind === kind) : undefined;
+      const lastMile =
+        turn && !turn.ok && hit.s.site?.approach
+          ? {
+              ok: false,
+              text: `${turn.label}는 ${hit.s.site.approach.fromRoad}에서 ${hit.s.site.road.name}로 꺾어 들어가기 어려움 (필요 폭 ${turn.needM >= 15 ? '15m 이상' : `${turn.needM}m`}, 현재 ${turn.availM}m) — ${hit.s.site.approach.fromRoad}에 정차 후 수관 연장`,
+            }
+          : turn && hit.s.site?.approach
+            ? { ok: true, text: `${turn.label}: ${hit.s.site.approach.fromRoad}에서 ${hit.s.site.road.name}로 회전 진입 가능 (필요 폭 ${turn.needM}m)` }
+            : null;
+      const body = {
+        fetchedAt: new Date().toISOString(),
+        unit: hit.u,
+        mission: m,
+        origin,
+        destination,
+        plan,
+        lastMile,
+        busLanes: { status: busLaneDb.status, message: busLaneDb.message },
+        routeCount: routes.length,
+      };
+      mdtCache.set(cacheKey, { at: Date.now(), body });
+      res.json(body);
+    } catch (err: any) {
+      res.status(502).json({ error: String(err?.message || err) });
+    }
+  });
+
   // 선착대가 무전으로 알려준 도로 폭·차로 수 등을 반영해 차량 배치 위치를 다시 검토
   app.post('/api/incident/staging-site', (req, res) => {
     const { stagingId, widthM, lanesEachWay, sidewalk, turnaround, curbLengthM, overheadWires, parkedOneSide, approachFromWidthM, cornerRadiusM } = req.body || {};
@@ -3170,6 +3279,11 @@ Keep it crisp, scannable, and grounded.`,
       res.sendFile(path.join(distPath, 'index.html'));
     });
   }
+
+  // 버스전용차로 위치(MDT 경로 안내용)도 뒤에서 불러온다
+  void loadBusLanes(DATA_DIR).then((db) => {
+    console.log(`[버스전용차로] ${db.status === 'ok' ? db.message : `불러오기 실패 — ${db.message}`}`);
+  });
 
   // 소화전 자료는 뒤에서 불러온다 (처음 한 번 내려받아 .data/ 에 저장)
   void loadHydrants(DATA_DIR).then((db) => {

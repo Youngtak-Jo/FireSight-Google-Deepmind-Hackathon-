@@ -1,0 +1,112 @@
+/**
+ * 서버 전용: MDT 경로 안내에 필요한 외부 자료
+ *  - 서울시 버스전용차로 위치(OA-22396) zip을 한 번 내려받아 .data/ 에 저장
+ *  - 카카오모빌리티 길찾기(대안 경로 포함), 카카오 로컬 응급실 검색
+ */
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { BusLaneIndex, parseBusLaneZip, type BusLaneType } from './bus-lanes.ts';
+import { kakaoCarType, type VehicleKind } from './emergency-routing.ts';
+
+const DATASET_ID = 'OA-22396';
+const DOWNLOAD_URL = 'https://datafile.seoul.go.kr/bigfile/iot/inf/nio_download.do?useCache=false';
+
+export interface BusLaneDb {
+  status: 'idle' | 'loading' | 'ok' | 'error';
+  index: BusLaneIndex | null;
+  counts?: Record<BusLaneType, number>;
+  fields?: string[];
+  sample?: Record<string, string>[];
+  prj?: string;
+  message?: string;
+}
+
+export const busLaneDb: BusLaneDb = { status: 'idle', index: null };
+
+export async function loadBusLanes(dataDir: string, env: NodeJS.ProcessEnv = process.env): Promise<BusLaneDb> {
+  if (busLaneDb.status === 'loading') return busLaneDb;
+  busLaneDb.status = 'loading';
+  const file = path.join(dataDir, 'seoul-bus-lanes.zip');
+  try {
+    let buf: Uint8Array;
+    let from = '저장본';
+    try {
+      buf = new Uint8Array(await fs.readFile(file));
+    } catch {
+      const r = await fetch(DOWNLOAD_URL, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/x-www-form-urlencoded',
+          Referer: `https://data.seoul.go.kr/dataList/${DATASET_ID}/F/1/datasetView.do`,
+          'User-Agent': 'Mozilla/5.0 FireSight',
+        },
+        body: new URLSearchParams({ infId: DATASET_ID, seqNo: '', seq: env.SEOUL_BUSLANE_FILE_SEQ?.trim() || '2', infSeq: '1' }),
+        signal: AbortSignal.timeout(60000),
+      });
+      if (!r.ok) throw new Error(`내려받기 실패 HTTP ${r.status}`);
+      buf = new Uint8Array(await r.arrayBuffer());
+      if (buf[0] !== 0x50 || buf[1] !== 0x4b) throw new Error('받은 파일이 zip이 아님');
+      await fs.mkdir(dataDir, { recursive: true });
+      await fs.writeFile(file, buf);
+      from = '방금 내려받음';
+    }
+    const parsed = parseBusLaneZip(buf);
+    if (!parsed.lanes.length) throw new Error(`좌표를 읽지 못함 (속성: ${parsed.fields.join(', ')})`);
+    Object.assign(busLaneDb, {
+      status: 'ok',
+      index: new BusLaneIndex(parsed.lanes),
+      counts: parsed.counts,
+      fields: parsed.fields,
+      sample: parsed.sample,
+      prj: parsed.prj?.slice(0, 160),
+      message: `${parsed.lanes.length}개 선 (중앙 ${parsed.counts['중앙']} · 가로변 ${parsed.counts['가로변']} · 미상 ${parsed.counts['미상']}, ${from})`,
+    });
+  } catch (err: any) {
+    Object.assign(busLaneDb, { status: 'error', index: null, message: String(err?.message || err) });
+  }
+  return busLaneDb;
+}
+
+export async function fetchKakaoAlternatives(
+  key: string,
+  origin: { lat: number; lng: number },
+  destination: { lat: number; lng: number },
+  kind: VehicleKind
+): Promise<unknown> {
+  const url =
+    `https://apis-navi.kakaomobility.com/v1/directions?origin=${origin.lng},${origin.lat}` +
+    `&destination=${destination.lng},${destination.lat}&priority=TIME&alternatives=true&road_details=true&summary=false` +
+    `&car_type=${kakaoCarType(kind)}`;
+  const r = await fetch(url, { headers: { Authorization: `KakaoAK ${key}` }, signal: AbortSignal.timeout(12000) });
+  if (!r.ok) throw new Error(`카카오 길찾기 HTTP ${r.status}`);
+  return r.json();
+}
+
+export interface HospitalHit {
+  name: string;
+  address: string;
+  phone?: string;
+  lat: number;
+  lng: number;
+  distanceM: number;
+}
+
+/** 사고 지점 주변 응급실(병원 분류) — 수용 가능 여부·병상은 별도 확인 필요 */
+export async function searchEmergencyRooms(key: string, at: { lat: number; lng: number }): Promise<HospitalHit[]> {
+  const url =
+    `https://dapi.kakao.com/v2/local/search/keyword.json?query=${encodeURIComponent('응급실')}` +
+    `&category_group_code=HP8&x=${at.lng}&y=${at.lat}&radius=10000&sort=distance&size=15`;
+  const r = await fetch(url, { headers: { Authorization: `KakaoAK ${key}` }, signal: AbortSignal.timeout(8000) });
+  if (!r.ok) throw new Error(`카카오 장소 검색 HTTP ${r.status}`);
+  const j: any = await r.json();
+  return (j?.documents ?? [])
+    .map((d: any) => ({
+      name: String(d.place_name),
+      address: String(d.road_address_name || d.address_name || ''),
+      phone: d.phone || undefined,
+      lat: Number(d.y),
+      lng: Number(d.x),
+      distanceM: Number(d.distance) || 0,
+    }))
+    .filter((h: HospitalHit) => Number.isFinite(h.lat) && Number.isFinite(h.lng));
+}
