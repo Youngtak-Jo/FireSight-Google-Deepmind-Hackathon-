@@ -47,6 +47,18 @@ import type { PedestrianLevel } from './src/lib/vehicle-placement.ts';
 import { busLaneDb, loadBusLanes, fetchKakaoAlternatives, searchEmergencyRooms } from './src/lib/mdt-source.ts';
 import { parseKakaoRoutes, planEmergencyRoute, type Mission, type VehicleKind } from './src/lib/emergency-routing.ts';
 import { fetchNearbyErWithBeds } from './src/lib/egen.ts';
+import {
+  assessTactics,
+  briefingText,
+  SIGN_IDS,
+  SIGN_LABELS,
+  TACTICS_EVENT_PREFIX,
+  type EnclosureLevel,
+  type FireStage,
+  type SignId,
+  type TacticsObservations,
+} from './src/lib/fire-tactics.ts';
+import { loadNaverWorksConfig, naverWorksStatus, sendChannelText } from './src/lib/naverworks.ts';
 
 const PORT = Number(process.env.PORT) || 3000;
 const DATA_DIR = path.resolve(process.cwd(), '.data');
@@ -158,11 +170,21 @@ function refreshPlacementReview() {
   incidentState = applyPlacementReview(incidentState, lastPedestrianLevel);
 }
 
+/** 밀폐도·구조대상자·날씨·화재 성상·가연물이 바뀔 때마다 진압 전술·위험요인을 다시 분석 */
+function refreshTactics() {
+  incidentState.tactics = assessTactics(incidentState, incidentState.tacticsObservations);
+}
+
 function broadcastStateUpdate(reason: string) {
   try {
     refreshPlacementReview();
   } catch (err) {
     console.warn('[placement] 검토 실패:', err);
+  }
+  try {
+    refreshTactics();
+  } catch (err) {
+    console.warn('[tactics] 분석 실패:', err);
   }
   saveIncidentState(incidentState);
   const payload = JSON.stringify({
@@ -2324,6 +2346,104 @@ Keep it crisp, scannable, and grounded.`,
     incidentState = { ...incidentState, scene: { ...incidentState.scene, stagingCandidates }, revision: incidentState.revision + 1 };
     broadcastStateUpdate('staging_site_updated');
     res.json({ ok: true, placement: incidentState.scene.stagingCandidates[idx].placement });
+  });
+
+  // 현장 대원이 보고한 위험 징후·밀폐도·화재 단계를 반영해 진압 전술·위험요인을 다시 분석
+  app.post('/api/incident/tactics-observation', (req, res) => {
+    const { signs, enclosure, stage, victims, reportedBy } = req.body || {};
+    const prev = incidentState.tacticsObservations ?? { signs: [] };
+    const nextSigns: SignId[] = Array.isArray(signs)
+      ? [...new Set(signs.filter((s: unknown): s is SignId => typeof s === 'string' && (SIGN_IDS as string[]).includes(s)))]
+      : prev.signs;
+    const ENC: EnclosureLevel[] = ['open', 'partial', 'sealed'];
+    const STG: FireStage[] = ['smoldering', 'incipient', 'growth', 'fully_developed', 'decay'];
+    const pick = <T extends string>(v: unknown, list: T[], cur: T | undefined): T | undefined =>
+      v === null ? undefined : typeof v === 'string' && (list as string[]).includes(v) ? (v as T) : cur;
+    const who = typeof reportedBy === 'string' && reportedBy.trim() ? reportedBy.trim().slice(0, 40) : '현장 대원';
+    const obs: TacticsObservations = {
+      signs: nextSigns,
+      enclosure: pick(enclosure, ENC, prev.enclosure),
+      stage: pick(stage, STG, prev.stage),
+      victims:
+        victims === null ? undefined : typeof victims === 'number' && Number.isInteger(victims) && victims >= 0 && victims <= 5000 ? victims : prev.victims,
+      updatedAt: new Date().toISOString(),
+      reportedBy: who,
+    };
+    const added = nextSigns.filter((s) => !prev.signs.includes(s));
+    incidentState = { ...incidentState, tacticsObservations: obs, revision: incidentState.revision + 1 };
+    refreshTactics();
+    if (added.length) {
+      const addedLabels = added.map((s) => SIGN_LABELS[s] as string);
+      const high = (incidentState.tactics?.crewRisks ?? [])
+        .filter((r) => r.level === 'high' && r.observed.some((o) => addedLabels.includes(o)))
+        .map((r) => r.name);
+      const evt: TimelineEvent = {
+        id: `${TACTICS_EVENT_PREFIX}${Date.now()}`,
+        type: 'team_message',
+        speaker: who,
+        speakerRole: 'responder',
+        text: `⚠ 위험 징후 보고: ${added.map((s) => SIGN_LABELS[s]).join(', ')}${high.length ? ` → ${high.join('·')} 위험 높음 (SOP 210)` : ''}`,
+        createdAt: new Date().toISOString(),
+        buildingRevision: incidentState.buildingRevision,
+      };
+      incidentState.timeline = upsertTimelineEvent(incidentState.timeline, evt).timeline;
+    }
+    broadcastStateUpdate('tactics_observation');
+    res.json({ ok: true, tactics: incidentState.tactics });
+  });
+
+  // 지휘관 브리핑 글 (복사해서 네이버웍스 메시지방에 붙여넣기)
+  app.get('/api/tactics/briefing', (_req, res) => {
+    const a = incidentState.tactics ?? assessTactics(incidentState, incidentState.tacticsObservations);
+    if (!a) {
+      res.status(404).json({ error: '화재 정보가 아직 없어 분석할 수 없습니다.' });
+      return;
+    }
+    res.json({ text: briefingText(a), generatedAt: a.generatedAt });
+  });
+
+  // 네이버웍스 Bot 연동 상태 (값은 보내지 않고, 빠진 설정 이름만)
+  app.get('/api/naverworks/status', (_req, res) => {
+    res.json(naverWorksStatus());
+  });
+
+  // 지휘관 메시지방으로 브리핑 보내기 — 지휘관이 화면에서 직접 누를 때만
+  app.post('/api/naverworks/send-briefing', async (req, res) => {
+    const cfg = (() => {
+      try {
+        return loadNaverWorksConfig();
+      } catch {
+        return null;
+      }
+    })();
+    if (!cfg) {
+      res.status(400).json({ error: '네이버웍스 Bot 연동 설정이 없습니다. 브리핑을 복사해 메시지방에 붙여넣어 주세요.', ...naverWorksStatus() });
+      return;
+    }
+    const a = incidentState.tactics ?? assessTactics(incidentState, incidentState.tacticsObservations);
+    if (!a) {
+      res.status(404).json({ error: '화재 정보가 아직 없어 보낼 브리핑이 없습니다.' });
+      return;
+    }
+    const text = typeof req.body?.text === 'string' && req.body.text.trim() ? req.body.text.trim().slice(0, 8000) : briefingText(a);
+    try {
+      const messages = await sendChannelText(cfg, text);
+      const evt: TimelineEvent = {
+        id: `${TACTICS_EVENT_PREFIX}nw-${Date.now()}`,
+        type: 'team_message',
+        speaker: 'FireSight',
+        speakerRole: 'dispatcher',
+        text: `네이버웍스 지휘관 메시지방으로 진압·구조 전술 브리핑 전송 (${messages}건)`,
+        createdAt: new Date().toISOString(),
+        buildingRevision: incidentState.buildingRevision,
+      };
+      incidentState.timeline = upsertTimelineEvent(incidentState.timeline, evt).timeline;
+      incidentState.revision += 1;
+      broadcastStateUpdate('naverworks_sent');
+      res.json({ ok: true, messages });
+    } catch (err) {
+      res.status(502).json({ error: err instanceof Error ? err.message : '네이버웍스 전송 실패' });
+    }
   });
 
   app.post('/api/incident/start-demo', (req, res) => {

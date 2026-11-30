@@ -1,6 +1,7 @@
 export type Perspective = 'dispatcher' | 'caller' | 'responder';
 
 import type { StagingSite, PlacementAssessment, HydrantState } from './vehicle-placement.ts';
+import type { TacticsAssessment, TacticsObservations } from './fire-tactics.ts';
 
 export type ProvenanceType =
   | 'observation'
@@ -370,6 +371,10 @@ export interface IncidentState {
   responseLevel?: ResponseLevelState;
   /** 주변 소화전 (서울시 소방용수시설 현황) */
   hydrants?: HydrantState;
+  /** 진압 전술·대원 위험요인 분석 (fire-tactics.ts, 상태가 바뀔 때마다 다시 계산) */
+  tactics?: TacticsAssessment | null;
+  /** 현장 대원이 보고한 위험 징후·밀폐도·화재 단계 */
+  tacticsObservations?: TacticsObservations;
   callState: {
     active: boolean;
     muted: boolean;
