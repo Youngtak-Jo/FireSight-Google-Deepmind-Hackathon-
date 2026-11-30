@@ -69,19 +69,44 @@ export async function loadBusLanes(dataDir: string, env: NodeJS.ProcessEnv = pro
   return busLaneDb;
 }
 
+/**
+ * 카카오가 대안 경로를 한 개만 줄 때가 많아, 우선순위(빠른 길·추천·짧은 길)를 바꿔 세 번 받아 합친다.
+ * 같은 경로(거리·시간이 같으면)는 하나로 친다.
+ */
 export async function fetchKakaoAlternatives(
   key: string,
   origin: { lat: number; lng: number },
   destination: { lat: number; lng: number },
   kind: VehicleKind
-): Promise<unknown> {
-  const url =
-    `https://apis-navi.kakaomobility.com/v1/directions?origin=${origin.lng},${origin.lat}` +
-    `&destination=${destination.lng},${destination.lat}&priority=TIME&alternatives=true&road_details=true&summary=false` +
-    `&car_type=${kakaoCarType(kind)}`;
-  const r = await fetch(url, { headers: { Authorization: `KakaoAK ${key}` }, signal: AbortSignal.timeout(12000) });
-  if (!r.ok) throw new Error(`카카오 길찾기 HTTP ${r.status}`);
-  return r.json();
+): Promise<{ routes: unknown[] }> {
+  const one = async (priority: string) => {
+    const url =
+      `https://apis-navi.kakaomobility.com/v1/directions?origin=${origin.lng},${origin.lat}` +
+      `&destination=${destination.lng},${destination.lat}&priority=${priority}&alternatives=true&road_details=true&summary=false` +
+      `&car_type=${kakaoCarType(kind)}`;
+    const r = await fetch(url, { headers: { Authorization: `KakaoAK ${key}` }, signal: AbortSignal.timeout(12000) });
+    if (!r.ok) throw new Error(`카카오 길찾기 HTTP ${r.status}`);
+    const j: any = await r.json();
+    return (j?.routes ?? []) as any[];
+  };
+  const results = await Promise.allSettled(['TIME', 'RECOMMEND', 'DISTANCE'].map(one));
+  const seen = new Set<string>();
+  const routes: unknown[] = [];
+  for (const res of results) {
+    if (res.status !== 'fulfilled') continue;
+    for (const r of res.value) {
+      if (r?.result_code !== 0) continue;
+      const sig = `${r?.summary?.distance}:${r?.summary?.duration}`;
+      if (seen.has(sig)) continue;
+      seen.add(sig);
+      routes.push(r);
+    }
+  }
+  if (!routes.length) {
+    const firstErr = results.find((x) => x.status === 'rejected') as PromiseRejectedResult | undefined;
+    throw new Error(firstErr ? String(firstErr.reason?.message || firstErr.reason) : '카카오에서 경로를 받지 못함');
+  }
+  return { routes };
 }
 
 export interface HospitalHit {
