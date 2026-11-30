@@ -5,15 +5,16 @@ import { createCoexIncidentState } from './coex-scenario.ts';
 
 const state = createCoexIncidentState();
 
-test('출동 편성: 총 21대 (펌프 9 · 탱크 1 · 구조 3 · 구급 7 · 지휘 1)', () => {
+test('출동 편성: 총 22대 (펌프 9 · 탱크 1 · 구조 3 · 구급 7 · 지휘 1 · 화재조사 1)', () => {
   const count = (k: string) => ALL_COEX_UNITS.filter((x) => x.kind === k).length;
-  assert.equal(ALL_COEX_UNITS.length, 21);
+  assert.equal(ALL_COEX_UNITS.length, 22);
   assert.equal(count('pump'), 9);
   assert.equal(count('tanker'), 1);
   assert.equal(count('rescue'), 3);
   assert.equal(count('ambulance'), 7);
   assert.equal(count('command'), 1);
-  assert.equal(new Set(ALL_COEX_UNITS.map((x) => x.callSign)).size, 21, '호출명 중복 없음');
+  assert.equal(count('investigation'), 1, '강남소방서는 화재조사관 3명 → 화재조사차 출동');
+  assert.equal(new Set(ALL_COEX_UNITS.map((x) => x.callSign)).size, 22, '호출명 중복 없음');
 });
 
 test('호출명 규칙: 펌프·구급은 센터 이름, 구조대는 소방서 차 번호 100', () => {
@@ -35,14 +36,14 @@ test('타관할 차량은 서초·송파 소속이며, 대응 2단계 전에는 
   }
 });
 
-test('단계별 장면: 최초 9대 → 1단계 15대 → 2단계 21대', () => {
+test('단계별 장면: 최초 10대 → 1단계 16대 → 2단계 22대', () => {
   const n = (p: 'initial' | 'level1' | 'level2') =>
     coexSceneForPhase(state.scene, p).stagingCandidates.flatMap((s) => s.units ?? []);
-  assert.equal(n('initial').length, 9);
+  assert.equal(n('initial').length, 10);
   assert.ok(n('initial').every((x) => x.dispatchPhase === 'initial'));
-  assert.equal(n('level1').length, 15);
+  assert.equal(n('level1').length, 16);
   assert.ok(!n('level1').some((x) => x.callSign === '서초100'));
-  assert.equal(n('level2').length, 21);
+  assert.equal(n('level2').length, 22);
 });
 
 test('모든 차량에 도로 경로 거리·시간이 있고, 위치 좌표는 서울 안이다', () => {

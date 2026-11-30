@@ -125,7 +125,7 @@ export function ClipUploader({ compact = false }: { compact?: boolean }) {
         <input ref={fileRef} type="file" accept="video/*" className="hidden" onChange={(e) => e.target.files?.[0] && run(e.target.files[0])} />
       </label>
       <div className="text-[10px] text-zinc-500">
-        영상 원본은 올리지 않고, 이 기기에서 5초 이상 간격으로 최대 40장면만 뽑아 보냅니다.
+        영상 원본은 올리지 않고, 이 기기에서 5초 이상 간격으로 최대 40장면만 뽑아 보냅니다. 원본 파일은 화재조사관 증거 자료로 따로 보존하세요.
       </div>
       {msg && <div className="text-[11px] text-amber-200">{msg}</div>}
     </div>

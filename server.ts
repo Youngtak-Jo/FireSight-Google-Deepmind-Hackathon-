@@ -423,7 +423,7 @@ function startVideoDemo() {
         if (incidentState.id !== incidentId) return stopVideoDemo();
         const f = (incidentState.videoFeeds ?? []).find((x) => x.id === step.feedId);
         if (!f) return;
-        upsertFeed({ ...f, lastFrameAt: new Date().toISOString(), frameCount: f.frameCount + 1 });
+        upsertFeed({ ...f, lastFrameAt: new Date().toISOString(), frameCount: f.frameCount + 1, locationLabel: step.locationLabel ?? f.locationLabel });
         applyFrameAnalysis(step.feedId, normalizeAnalysis({ confidence: 0.8, ...step.analysis }, new Date().toISOString(), 'demo'));
       }, step.atSec * 1000 + 400)
     );

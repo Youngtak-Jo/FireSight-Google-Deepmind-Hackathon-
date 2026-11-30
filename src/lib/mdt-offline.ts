@@ -17,6 +17,8 @@ export interface DispatchCard {
   fire?: string;
   people?: string;
   hydrant?: string;
+  /** 탑승 구성 — 예: 팀장·운전·진압2 (4명) */
+  crew?: string;
   trafficControl?: string;
   warnings: string[];
   savedAt: string;

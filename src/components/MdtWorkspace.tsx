@@ -1,3 +1,4 @@
+import { crewShort } from '../lib/crew';
 import * as React from 'react';
 import {
   Navigation,
@@ -207,6 +208,7 @@ export function MdtWorkspace({ incident }: { incident: IncidentState }) {
           responseLevel: incident.responseLevel && incident.responseLevel.level > 0 ? incident.responseLevel.label : undefined,
           fire: fz ? `${floorName(fz.floor)} ${fz.areaLabel} — ${fz.hasFlames ? '화염·연기' : '연기'}` : undefined,
           people: `구조대상자 ${incident.peopleSummary.totalReported}명${incident.peopleSummary.unknownLocationCount ? ` (위치 미상 ${incident.peopleSummary.unknownLocationCount}명)` : ''}`,
+          crew: crewShort(u),
           hydrant: h ? `${h.kind} 소화전 ${h.distanceM}m${h.detail ? ` · ${h.detail}` : ''} (호스 약 ${h.hoses}본)` : undefined,
           trafficControl: s.placement?.trafficControl,
           warnings: (s.placement?.warnings ?? []).slice(0, 2),
@@ -453,6 +455,7 @@ export function MdtWorkspace({ incident }: { incident: IncidentState }) {
             <div className="mt-1 grid gap-0.5 text-[13px] text-zinc-200">
               <div>{card.address}</div>
               <div>임무: {card.role}</div>
+              {card.crew && <div className="text-zinc-400">탑승: {card.crew}</div>}
               {card.fire && <div>화점: {card.fire}</div>}
               {card.people && <div>{card.people}</div>}
               {card.hydrant && <div className="text-sky-200">소화전: {card.hydrant}</div>}

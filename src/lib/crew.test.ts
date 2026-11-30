@@ -1,0 +1,45 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { crewFor, crewCount, crewShort, hasInvestigationCar, investigatorsOf } from './crew.ts';
+import { ALL_COEX_UNITS } from './coex-dispatch.ts';
+
+test('지휘차 운전대원이 현장영상 담당을 겸한다', () => {
+  const seats = crewFor({ kind: 'command', station: '강남소방서 (테헤란로 629)' });
+  const driver = seats.find((s) => s.role.startsWith('운전대원'))!;
+  assert.match(driver.role, /현장영상 담당 겸임/);
+  assert.ok(driver.duties.some((d) => /현장영상 촬영·송출/.test(d)));
+  assert.equal(driver.confirmed, true);
+});
+
+test('화재조사관 3명인 강남소방서는 화재조사차가 따로 출동하고 지휘차에는 동승하지 않는다', () => {
+  assert.equal(investigatorsOf('강남소방서 (테헤란로 629)'), 3);
+  assert.equal(hasInvestigationCar('강남소방서 (테헤란로 629)'), true);
+  const cmd = crewFor({ kind: 'command', station: '강남소방서 (테헤란로 629)' });
+  assert.ok(!cmd.some((s) => s.role.includes('화재조사관')));
+  const inv = crewFor({ kind: 'investigation', station: '강남소방서' });
+  assert.equal(crewCount(inv), 3);
+  const coex = ALL_COEX_UNITS.filter((u) => u.kind === 'investigation');
+  assert.equal(coex.length, 1);
+  assert.equal(coex[0].dispatchPhase, 'initial');
+});
+
+test('화재조사관 2명인 소방서는 지휘차에 조사관 2명 동승 (화재조사차 없음)', async () => {
+  const mod = await import('./crew.ts');
+  mod.STATION_FIRE_INVESTIGATORS['시험소방서'] = 2;
+  const cmd = crewFor({ kind: 'command', station: '시험소방서' });
+  assert.equal(cmd.find((s) => s.role.includes('화재조사관'))!.count, 2);
+  assert.equal(crewCount(cmd), 4);
+  assert.equal(hasInvestigationCar('시험소방서'), false);
+  delete mod.STATION_FIRE_INVESTIGATORS['시험소방서'];
+});
+
+test('조사관 수를 모르는 소방서는 추정하지 않는다', () => {
+  assert.equal(investigatorsOf('송파소방서'), undefined);
+  assert.ok(!crewFor({ kind: 'command', station: '송파소방서' }).some((s) => s.role.includes('화재조사관')));
+});
+
+test('출동 편성표용 짧은 표기', () => {
+  assert.equal(crewShort({ kind: 'pump', station: '' }), '팀장·운전·진압2 (4명)');
+  assert.equal(crewShort({ kind: 'command', station: '강남소방서' }), '현장지휘관·운전·영상 (2명)');
+  assert.equal(crewShort({ kind: 'investigation', station: '강남소방서' }), '화재조사관3 (3명)');
+});
