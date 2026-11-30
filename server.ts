@@ -3141,6 +3141,21 @@ Keep it crisp, scannable, and grounded.`,
   // Serve generated photorealistic assets in both dev and production
   app.use('/src/assets', express.static(path.resolve(process.cwd(), 'src/assets')));
 
+  // 사건 기록·소화전 저장본(.data)·키(.env)·git 같은 숨김 파일은 웹으로 내보내지 않는다
+  app.use((req, res, next) => {
+    let p = req.path;
+    try {
+      p = decodeURIComponent(req.path);
+    } catch {
+      /* 잘못된 주소는 그대로 검사 */
+    }
+    if (/(^|\/)\.(data|env|git|aistudio|gmp_cache|playwright-cli)(\/|$|\.)/i.test(p) || /(^|\/)\.env/i.test(p)) {
+      res.status(404).end();
+      return;
+    }
+    next();
+  });
+
   // Mount Vite in dev or static dist in production
   if (process.env.NODE_ENV !== 'production') {
     const vite = await createViteServer({

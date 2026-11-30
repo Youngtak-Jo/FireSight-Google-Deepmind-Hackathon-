@@ -137,6 +137,23 @@ test('소화전: 펌프차마다 가까운 빈 소화전을 도착 순서대로 
   assert.match(r.a.waterSupply, /11m/);
 });
 
+test('서울 소방용수시설 시설유형코드: 1 지하식 · 2 지상식 · 3 급수탑 · 4 저수조', async () => {
+  const { hydrantKind } = await import('./hydrants.ts');
+  assert.equal(hydrantKind('1'), '지하식');
+  assert.equal(hydrantKind('2'), '지상식');
+  assert.equal(hydrantKind('3'), '급수탑');
+  assert.equal(hydrantKind('4'), '저수조');
+  assert.equal(hydrantKind('5'), '미상');
+  const csv = '시설번호,시설유형코드,시도명,위도,경도,상세위치,보호틀유무,사용가능여부\n종로-현장-001,1,서울특별시,37.575013,126.982771,,N,\n종로-현장-003,2,서울특별시,37.573524,126.982674,"우리가족한의원, 앞",N,N\n';
+  const p = parseHydrantCsv(csv);
+  assert.equal(p.items[0].kind, '지하식');
+  assert.equal(p.items[0].usable, null, '빈 칸은 미확인');
+  assert.equal(p.items[1].kind, '지상식');
+  assert.equal(p.items[1].usable, false, 'N은 사용 불가');
+  assert.equal(p.items[1].detail, '우리가족한의원, 앞');
+  assert.equal(p.items[0].id, '종로-현장-001');
+});
+
 test('소화전 CSV: 머리글로 열을 찾고 EUC-KR도 읽는다', () => {
   const csv = '시설유형,시군구명,주소,위도,경도,상세위치,안전센터명,사용가능여부,데이터기준일자\n지상식,강남구,"삼성동 159, 앞",37.5130,127.0590,북문 앞,삼성119안전센터,Y,2025-12-31\n지하식,강남구,삼성동,37.5200,127.0700,,삼성119안전센터,N,2025-12-31\n,,,,,,,,\n';
   const p = parseHydrantCsv(csv);
