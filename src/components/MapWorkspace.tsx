@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import type { IncidentState, StagingCandidate, NearbyFireStation } from '../lib/incident-engine';
 import { windFromToKo, degToKo, STAGING_STATUS_KO, PLACED_BY_KO } from '../lib/ko-terms';
+import { PlacementDetail, VerdictBadge, type StagingSitePatch } from './PlacementPanel';
 
 export function MapWorkspace({
   incident,
@@ -25,6 +26,7 @@ export function MapWorkspace({
   onSelectStagingCandidate,
   onPlaceCustomStaging,
   onSwitchTo3D,
+  onUpdateStagingSite,
 }: {
   incident: IncidentState;
   mapsApiKey: string | null;
@@ -35,6 +37,7 @@ export function MapWorkspace({
     localPos: [number, number, number]
   ) => void;
   onSwitchTo3D?: () => void;
+  onUpdateStagingSite?: (stagingId: string, patch: StagingSitePatch) => void;
 }) {
   const [selectedMarkerId, setSelectedMarkerId] = React.useState<string>('incident-building');
   const [zoom, setZoom] = React.useState<number>(1);
@@ -65,6 +68,16 @@ export function MapWorkspace({
     () => incident.scene.stagingCandidates.find((s) => s.id === selectedMarkerId),
     [incident.scene.stagingCandidates, selectedMarkerId]
   );
+
+  // 펌프차에 배정된 소화전 (차량 배치 검토 결과)
+  const hydrantAssign = React.useMemo(() => {
+    const m = new Map<string, string>();
+    for (const s of incident.scene.stagingCandidates) {
+      for (const h of s.placement?.hydrants ?? []) if (h.assignedTo) m.set(h.hydrantId, h.assignedTo);
+    }
+    return m;
+  }, [incident.scene.stagingCandidates]);
+  const hydrants = incident.hydrants?.status === 'ok' ? incident.hydrants.items : [];
 
   const selectedStation = React.useMemo(
     () => incident.building?.nearbyStations.find((st) => st.id === selectedMarkerId),
@@ -390,6 +403,51 @@ export function MapWorkspace({
             </text>
           </g>
 
+          {/* 소화전 (서울시 소방용수시설 현황) — 펌프차에 배정된 소화전은 배치 위치까지 점선(수관 연장)으로 잇는다 */}
+          {incident.scene.stagingCandidates.flatMap((stg) =>
+            (stg.placement?.hydrants ?? [])
+              .filter((h) => h.assignedTo)
+              .map((h) => {
+                const hyd = hydrants.find((x) => x.id === h.hydrantId);
+                if (!hyd) return null;
+                const a = projectLatLng(hyd.lat, hyd.lng);
+                const b = projectLatLng(stg.coordinates.lat, stg.coordinates.lng);
+                return (
+                  <line
+                    key={`supply-${stg.id}-${h.hydrantId}`}
+                    x1={a.x}
+                    y1={a.y}
+                    x2={b.x}
+                    y2={b.y}
+                    stroke="#38bdf8"
+                    strokeWidth="1.4"
+                    strokeDasharray="3 3"
+                    opacity="0.85"
+                  >
+                    <title>{`${h.assignedTo} ← ${h.kind} 소화전 ${h.distanceM}m (호스 약 ${h.hoses}본)`}</title>
+                  </line>
+                );
+              })
+          )}
+          {hydrants.map((h) => {
+            const hp = projectLatLng(h.lat, h.lng);
+            const who = hydrantAssign.get(h.id);
+            return (
+              <g key={`hyd-${h.id}`} data-testid="map-hydrant">
+                <title>{`${h.kind} 소화전${h.detail ? ` · ${h.detail}` : ''}${h.usable === false ? ' · 사용 불가' : ''}${who ? ` · ${who} 점령` : ''}`}</title>
+                <circle
+                  cx={hp.x}
+                  cy={hp.y}
+                  r={who ? 4.5 : 3}
+                  fill={h.usable === false ? '#52525b' : who ? '#38bdf8' : '#0ea5e9'}
+                  stroke={who ? '#e0f2fe' : '#082f49'}
+                  strokeWidth={who ? 1.4 : 1}
+                  opacity={who ? 1 : 0.75}
+                />
+              </g>
+            );
+          })}
+
           {/* Staging Candidate & Selected Markers */}
           {incident.scene.stagingCandidates.map((stg, idx) => {
             const pt = projectLatLng(stg.coordinates.lat, stg.coordinates.lng);
@@ -418,8 +476,14 @@ export function MapWorkspace({
                   cy={offsetY}
                   r="8.5"
                   fill={fill}
-                  stroke="#09090b"
-                  strokeWidth="2"
+                  stroke={
+                    stg.placement?.verdict === '부적합'
+                      ? '#ef4444'
+                      : stg.placement?.verdict === '조건부'
+                        ? '#fbbf24'
+                        : '#09090b'
+                  }
+                  strokeWidth={stg.placement && stg.placement.verdict !== '적합' ? 2.5 : 2}
                 />
                 <text
                   x={alignEnd ? offsetX - 13 : offsetX + 13}
@@ -550,6 +614,14 @@ export function MapWorkspace({
             <div className="font-mono text-[10px] uppercase text-zinc-400">
               차량 배치 위치·임시응급의료소 후보
             </div>
+            {incident.hydrants && (
+              <div data-testid="hydrant-source" className="text-[10px] text-sky-300/90">
+                <span className="mr-1 inline-block h-2 w-2 rounded-full bg-sky-500 align-middle" />
+                {incident.hydrants.status === 'ok'
+                  ? `주변 소화전 ${incident.hydrants.items.length}개 — 서울소방재난본부 소방용수시설 현황${incident.hydrants.basisDate ? ` (${incident.hydrants.basisDate} 기준)` : ''}`
+                  : incident.hydrants.message || '소화전 자료 미연결'}
+              </div>
+            )}
             {incident.scene.stagingCandidates.map((stg) => (
               <div
                 key={stg.id}
@@ -565,6 +637,7 @@ export function MapWorkspace({
                     <Truck className="h-3.5 w-3.5 text-amber-400 shrink-0" />
                     <span className="truncate">{stg.label}</span>
                   </span>
+                  {stg.placement && <VerdictBadge p={stg.placement} />}
                   <span
                     className={`rounded-xs px-1.5 py-0.5 font-mono text-[9px] uppercase ${
                       stg.status === 'selected'
@@ -610,11 +683,25 @@ export function MapWorkspace({
                     ))}
                   </ul>
                 )}
-                {stg.risks.length > 0 && (
-                  <p className="text-[10px] text-zinc-400">
-                    <ShieldAlert className="inline h-3 w-3 text-amber-400 mr-1" />
-                    {stg.risks[0]}
-                  </p>
+                {stg.placement ? (
+                  <div className="space-y-0.5 text-[10px]">
+                    <p className="text-zinc-300">교통: {stg.placement.trafficControl}</p>
+                    <p className="text-sky-200">물: {stg.placement.waterSupply}</p>
+                    {stg.placement.warnings[0] && (
+                      <p className="text-amber-200">
+                        <ShieldAlert className="inline h-3 w-3 text-amber-400 mr-1" />
+                        {stg.placement.warnings[0]}
+                        {stg.placement.warnings.length > 1 ? ` 외 ${stg.placement.warnings.length - 1}건` : ''}
+                      </p>
+                    )}
+                  </div>
+                ) : (
+                  stg.risks.length > 0 && (
+                    <p className="text-[10px] text-zinc-400">
+                      <ShieldAlert className="inline h-3 w-3 text-amber-400 mr-1" />
+                      {stg.risks[0]}
+                    </p>
+                  )
                 )}
                 {isDispatcher && onSelectStagingCandidate && (
                   <div className="flex justify-end pt-0.5">
@@ -640,7 +727,7 @@ export function MapWorkspace({
         </div>
 
         {/* Top-Right Wind Direction Compass & Selected Pin Inspector */}
-        <div className="pointer-events-auto absolute right-3 top-3 z-10 flex flex-col gap-2 w-64 max-w-[calc(100%-1.5rem)]">
+        <div className="pointer-events-auto absolute right-3 top-3 z-10 flex flex-col gap-2 w-72 max-w-[calc(100%-1.5rem)] max-h-[calc(100%-4rem)] overflow-y-auto">
           <div className="rounded-md border border-zinc-800 bg-zinc-950/90 p-2 text-xs shadow-lg backdrop-blur-xs">
             <div className="flex items-center gap-2">
               <Wind className="h-4 w-4 text-sky-400 shrink-0" />
@@ -673,6 +760,11 @@ export function MapWorkspace({
                   확인 필요: {selectedStaging.outstandingChecks[0]}
                 </div>
               )}
+              <PlacementDetail
+                staging={selectedStaging}
+                isDispatcher={isDispatcher}
+                onUpdate={onUpdateStagingSite ? (patch) => onUpdateStagingSite(selectedStaging.id, patch) : undefined}
+              />
             </div>
           )}
 

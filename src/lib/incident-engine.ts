@@ -1,5 +1,7 @@
 export type Perspective = 'dispatcher' | 'caller' | 'responder';
 
+import type { StagingSite, PlacementAssessment, HydrantState } from './vehicle-placement.ts';
+
 export type ProvenanceType =
   | 'observation'
   | 'relayed'
@@ -215,6 +217,10 @@ export interface StagingCandidate {
   stationName?: string;
   /** 이 위치에 배치되는 차량들 (없으면 차량 1대로 표시) */
   units?: ResponseUnit[];
+  /** 도로·공간 정보 (차량 배치 위치 검토용) */
+  site?: StagingSite;
+  /** 차량 배치 위치 검토 결과 (vehicle-placement.ts) */
+  placement?: PlacementAssessment;
   buildingRevision: number;
 }
 
@@ -362,6 +368,8 @@ export interface IncidentState {
   demoStepIndex?: number;
   demoTotalSteps?: number;
   responseLevel?: ResponseLevelState;
+  /** 주변 소화전 (서울시 소방용수시설 현황) */
+  hydrants?: HydrantState;
   callState: {
     active: boolean;
     muted: boolean;
