@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { crewFor, crewCount, crewShort, hasInvestigationCar, investigatorsOf, commandCallSign, COMMAND_CAR_SEATS } from './crew.ts';
+import { crewFor, crewCount, crewShort, hasInvestigationCar, investigatorsOf, commandCallSign, investigationCallSign, COMMAND_CAR_SEATS } from './crew.ts';
 import { ALL_COEX_UNITS } from './coex-dispatch.ts';
 
 test('지휘차 운전대원이 현장영상 담당을 겸한다', () => {
@@ -38,6 +38,11 @@ test('지휘차 호출명은 소방서 이름 + 10, 코엑스 지휘차는 강�
   assert.equal(commandCallSign('송파소방서'), '송파10');
   const cmd = ALL_COEX_UNITS.filter((u) => u.kind === 'command');
   assert.deepEqual(cmd.map((u) => u.callSign), ['강남10']);
+});
+
+test('화재조사차 호출명은 소방서 이름 + 15, 코엑스 화재조사차는 강남15', () => {
+  assert.equal(investigationCallSign('강남소방서 (테헤란로 629)'), '강남15');
+  assert.deepEqual(ALL_COEX_UNITS.filter((u) => u.kind === 'investigation').map((u) => u.callSign), ['강남15']);
 });
 
 test('지휘차 6인승: 조사관 2명까지는 동승(6명), 3명이면 자리가 모자라 화재조사차', () => {
