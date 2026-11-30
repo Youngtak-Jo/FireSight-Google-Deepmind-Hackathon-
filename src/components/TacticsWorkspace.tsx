@@ -29,6 +29,7 @@ import {
   type SignId,
   type TacticItem,
 } from '../lib/fire-tactics';
+import { VictimSearchPanel } from './VictimSearchPanel';
 
 const RISK_STYLE: Record<RiskLevel, { box: string; badge: string; label: string }> = {
   high: { box: 'border-red-500/60 bg-red-500/10', badge: 'bg-red-600 text-white', label: '높음' },
@@ -153,7 +154,7 @@ export function TacticsWorkspace({ incident, reporter }: { incident: IncidentSta
       .catch(() => setNw(null));
   }, []);
 
-  const text = React.useMemo(() => (a ? briefingText(a) : ''), [a]);
+  const text = React.useMemo(() => (a ? briefingText(a, {}, incident.victimSearch) : ''), [a, incident.victimSearch]);
 
   const post = React.useCallback(
     (patch: Record<string, unknown>) =>
@@ -324,6 +325,8 @@ export function TacticsWorkspace({ incident, reporter }: { incident: IncidentSta
         <Card icon={<Search className="h-3 w-3 text-zinc-300" />} title="추정 발화 원인 (진압 판단용)" value={a.cause.summary} sub={[...a.cause.reasons, a.cause.caution]} />
         <Card icon={<Wind className="h-3 w-3 text-sky-300" />} title="날씨" value={a.weather.summary} sub={a.weather.notes} />
       </div>
+
+      <VictimSearchPanel incident={incident} />
 
       {/* 진압대 권고 | 구조대 위험요인 */}
       <div className="mt-3 grid grid-cols-1 gap-3 xl:grid-cols-2">

@@ -70,6 +70,7 @@ import {
   type FrameAnalysis,
   type VideoFeed,
 } from './src/lib/scene-video.ts';
+import { assessVictimSearch } from './src/lib/victim-search.ts';
 import { DEMO_CLIP, DEMO_VIDEO_FEEDS, DEMO_VIDEO_SCRIPT, demoFrameSvg } from './src/lib/scene-video-demo.ts';
 import { briefingAlertFields, summarizeClip, CLIP_MAX_FRAMES, mmss, type ClipReview } from './src/lib/clip-review.ts';
 import { execFileSync } from 'node:child_process';
@@ -214,6 +215,11 @@ function refreshTactics() {
     ? { signs: [], ...incidentState.tacticsObservations, videoSigns }
     : undefined;
   incidentState.tactics = assessTactics(incidentState, obs);
+  try {
+    incidentState.victimSearch = assessVictimSearch(incidentState);
+  } catch (err) {
+    console.warn('[구조대상자 위치 추정] 실패:', err);
+  }
 }
 
 /* ───────────── 현장 영상 관제 (웨어러블캠·현장영상 담당) ───────────── */
@@ -2656,7 +2662,7 @@ Keep it crisp, scannable, and grounded.`,
       res.status(404).json({ error: '화재 정보가 아직 없어 분석할 수 없습니다.' });
       return;
     }
-    res.json({ text: briefingText(a), generatedAt: a.generatedAt });
+    res.json({ text: briefingText(a, {}, incidentState.victimSearch), generatedAt: a.generatedAt });
   });
 
   // 네이버웍스 Bot 연동 상태 (값은 보내지 않고, 빠진 설정 이름만)
@@ -2682,7 +2688,8 @@ Keep it crisp, scannable, and grounded.`,
       res.status(404).json({ error: '화재 정보가 아직 없어 보낼 브리핑이 없습니다.' });
       return;
     }
-    const text = typeof req.body?.text === 'string' && req.body.text.trim() ? req.body.text.trim().slice(0, 8000) : briefingText(a);
+    const text =
+      typeof req.body?.text === 'string' && req.body.text.trim() ? req.body.text.trim().slice(0, 8000) : briefingText(a, {}, incidentState.victimSearch);
     try {
       const messages = await sendChannelText(cfg, text);
       const evt: TimelineEvent = {
