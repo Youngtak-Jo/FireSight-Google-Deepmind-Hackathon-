@@ -10,3 +10,5 @@ coverage/
 .playwright-cli/
 .aistudio/
 .gmp_cache/
+*.key
+*.pem

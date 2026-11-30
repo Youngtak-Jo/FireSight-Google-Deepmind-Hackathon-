@@ -14,11 +14,13 @@ import {
   MessageSquare,
   ShieldAlert,
   Siren,
+  Swords,
 } from 'lucide-react';
 import { ConversationTimeline } from './components/ConversationTimeline';
 import { ThreeSceneWorkspace, type Selected3DElement } from './components/ThreeSceneWorkspace';
 import { MapWorkspace } from './components/MapWorkspace';
 import { MdtWorkspace } from './components/MdtWorkspace';
+import { TacticsWorkspace } from './components/TacticsWorkspace';
 import { BuildingReferenceView } from './components/BuildingReferenceView';
 import { CallerPerspectiveView } from './components/CallerPerspectiveView';
 import { Kr119IntakeChecklist } from './components/Kr119IntakeChecklist';
@@ -62,9 +64,9 @@ export default function App() {
   const [responderName, setResponderName] = React.useState<string>('펌프차 1 · 현장대원');
 
   // Workspace view mode (3D Scene, Building & Reference Photos, or Google Map)
-  const [workspaceMode, setWorkspaceMode] = React.useState<'3d' | 'building' | 'map' | 'live' | 'mdt'>('3d');
+  const [workspaceMode, setWorkspaceMode] = React.useState<'3d' | 'building' | 'map' | 'live' | 'mdt' | 'tactics'>('3d');
   // Mobile tab when on narrow screens
-  const [mobileTab, setMobileTab] = React.useState<'timeline' | '3d' | 'building' | 'map' | 'mdt'>('timeline');
+  const [mobileTab, setMobileTab] = React.useState<'timeline' | '3d' | 'building' | 'map' | 'mdt' | 'tactics'>('timeline');
 
   // Resizable left panel width percentage (scene gets most of the width by default: 36% chat / 64% scene)
   const [leftWidthPct, setLeftWidthPct] = React.useState<number>(36);
@@ -305,7 +307,7 @@ export default function App() {
 
   // 데스크톱 화면 전환 탭: 모바일 탭 상태(mobileTab)가 '3d' 등으로 남아 있으면 데스크톱에서도
   // 3D 화면이 고정되어 다른 탭이 안 열리는 문제가 있어, 데스크톱 전환 시 모바일 탭도 함께 맞춘다.
-  const switchDesktopWorkspace = React.useCallback((mode: '3d' | 'building' | 'map' | 'live' | 'mdt') => {
+  const switchDesktopWorkspace = React.useCallback((mode: '3d' | 'building' | 'map' | 'live' | 'mdt' | 'tactics') => {
     setWorkspaceMode(mode);
     setMobileTab(mode === 'live' ? 'timeline' : mode);
   }, []);
@@ -665,6 +667,17 @@ export default function App() {
               <Siren className="h-3.5 w-3.5" />
               MDT
             </button>
+            <button
+              type="button"
+              onClick={() => setMobileTab('tactics')}
+              data-testid="mobile-tab-tactics"
+              className={`flex-1 inline-flex items-center justify-center gap-1 rounded-sm py-1 text-xs font-medium ${
+                mobileTab === 'tactics' ? 'bg-orange-500 text-zinc-950 font-semibold' : 'text-zinc-400'
+              }`}
+            >
+              <Swords className="h-3.5 w-3.5" />
+              전술
+            </button>
           </div>
 
           {/* Left Pane: Chronological Conversation & Research Trace Timeline */}
@@ -782,6 +795,22 @@ export default function App() {
                   <Siren className="h-3.5 w-3.5 text-red-400" />
                   MDT 긴급 경로
                 </button>
+                <button
+                  type="button"
+                  onClick={() => switchDesktopWorkspace('tactics')}
+                  data-testid="workspace-mode-tactics"
+                  className={`inline-flex items-center gap-1.5 rounded-sm px-2.5 py-1 text-xs font-medium transition ${
+                    workspaceMode === 'tactics'
+                      ? 'bg-orange-500 text-zinc-950 font-semibold'
+                      : 'bg-zinc-900 text-zinc-300 hover:bg-zinc-800'
+                  }`}
+                >
+                  <Swords className="h-3.5 w-3.5 text-orange-400" />
+                  진압 전술
+                  {(incident.tactics?.crewRisks ?? []).some((r) => r.level === 'high' && r.observed.length > 0) && (
+                    <span className="ml-0.5 h-1.5 w-1.5 rounded-full bg-red-500" />
+                  )}
+                </button>
               </div>
             </div>
 
@@ -848,6 +877,12 @@ export default function App() {
               {((workspaceMode === 'mdt' && mobileTab === 'timeline') || mobileTab === 'mdt') && (
                 <div className="w-full h-full overflow-hidden">
                   <MdtWorkspace incident={incident} />
+                </div>
+              )}
+
+              {((workspaceMode === 'tactics' && mobileTab === 'timeline') || mobileTab === 'tactics') && (
+                <div className="w-full h-full overflow-hidden">
+                  <TacticsWorkspace incident={incident} reporter={perspective === 'responder' ? responderName : '상황실'} />
                 </div>
               )}
 
