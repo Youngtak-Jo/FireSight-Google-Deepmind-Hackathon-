@@ -67,7 +67,8 @@ export interface VideoFeed {
   demo?: boolean;
 }
 
-export type AlertPriority = 'evacuate' | 'urgent' | 'important' | 'info';
+/** mayday = 대원 위급 (휴대폰 위치 추적 — crew-tracking.ts), 가장 먼저 처리 */
+export type AlertPriority = 'mayday' | 'evacuate' | 'urgent' | 'important' | 'info';
 export type AlertKind =
   | 'evacuate'
   | 'backdraft'
@@ -79,7 +80,10 @@ export type AlertKind =
   | 'electric'
   | 'gas'
   | 'exterior_fire'
-  | 'entry_briefing';
+  | 'entry_briefing'
+  | 'crew_mayday'
+  | 'crew_down'
+  | 'crew_lost';
 export type AlertStatus = 'new' | 'relayed' | 'confirmed' | 'dismissed';
 
 export interface CommandAlert {
@@ -111,13 +115,14 @@ export interface CommandAlert {
 }
 
 export const PRIORITY_LABEL: Record<AlertPriority, string> = {
+  mayday: '대원 위급',
   evacuate: '긴급탈출',
   urgent: '긴급',
   important: '중요',
   info: '참고',
 };
 
-const PRIORITY_ORDER: Record<AlertPriority, number> = { evacuate: 0, urgent: 1, important: 2, info: 3 };
+const PRIORITY_ORDER: Record<AlertPriority, number> = { mayday: -1, evacuate: 0, urgent: 1, important: 2, info: 3 };
 
 /** 같은 영상·같은 종류 경보를 다시 만들지 않는 시간 */
 export const ALERT_DEDUP_MS = 90_000;
