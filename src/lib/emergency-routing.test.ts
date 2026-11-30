@@ -173,3 +173,17 @@ test('긴급 기동 차이가 20초 미만이면 일반 경로를 그대로 쓴�
   assert.equal(plan.best.index, 0);
   assert.match(plan.why, /일반 경로와 같음/);
 });
+
+test('같은 도로라도 서행(앞지르기)과 정체(길 터주기)는 따로 안내', () => {
+  const R = parseKakaoRoutes(
+    kakao([
+      [
+        { name: '테헤란로', d: 400, s: 90, v: 16, st: 3, vx: line(37.5, 127.06, 127.064) },
+        { name: '테헤란로', d: 300, s: 150, v: 7.2, st: 1, vx: line(37.5, 127.064, 127.067) },
+      ],
+    ])
+  )[0];
+  const a = analyzeRoute(R, { mission: 'dispatch', vehicleKind: 'pump' });
+  const kinds = a.maneuvers.filter((m) => m.road === '테헤란로').map((m) => m.kind);
+  assert.deepEqual(kinds, ['overtake', 'yield']);
+});

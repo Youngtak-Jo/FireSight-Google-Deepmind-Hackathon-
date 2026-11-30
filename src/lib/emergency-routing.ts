@@ -130,7 +130,7 @@ export const EMERGENCY_MODEL = {
   busLaneCoverage: 0.5,
 };
 
-export type ManeuverKind = 'central_bus_lane' | 'curb_bus_lane' | 'cross_center' | 'yield' | 'speed' | 'signal' | 'blocked' | 'last_mile';
+export type ManeuverKind = 'central_bus_lane' | 'curb_bus_lane' | 'cross_center' | 'yield' | 'overtake' | 'speed' | 'signal' | 'blocked' | 'last_mile';
 
 export interface Maneuver {
   kind: ManeuverKind;
@@ -243,7 +243,7 @@ export function analyzeRoute(route: ParsedRoute, opts: AnalyzeOptions): RouteAna
         ev = Math.max(ev, M.centralBusLaneKmh);
         man = { kind: 'central_bus_lane', title: '중앙버스전용차로 이용', detail: '서행 구간 — 전용차로가 더 빠름', law: ['도로교통법 시행령 제10조제1호'] };
       } else {
-        man = { kind: 'yield', title: '서행 구간 — 앞지르기로 통과', detail: '양보 유도, 무리한 끼어들기 금지', law: ['도로교통법 제30조2·3호'] };
+        man = { kind: 'overtake', title: '서행 구간 — 앞지르기로 통과', detail: '양보 유도, 무리한 끼어들기 금지', law: ['도로교통법 제30조2·3호'] };
       }
     } else {
       ev = Math.min(Math.max(v, 30) * M.freeFlowFactor, cap);
