@@ -5,6 +5,7 @@
  *  - 지휘차(조사관 동승 없음): 현장대응단장(현장지휘관)·운전대원·통신 담당(지휘보조·상황관리)·안전담당 4명.
  *  - 현장영상 담당은 지휘차 운전대원이 겸하는 경우가 일반적이다.
  *  - 지휘차는 6인승 소형 버스, 무선 호출명은 소방서 이름 + 10 (예: 강남10).
+ *  - 화재조사차 무선 호출명은 소방서 이름 + 15 (예: 강남15).
  *  - 조사관 2명이면 지휘차 4명 + 2명 = 6명으로 같이 타고,
  *    3명이면 한 자리가 모자라 화재조사차로 따로 출동한다.
  *  - 강남소방서는 화재조사관 3명 → 화재조사차가 같이 출동한다.
@@ -37,6 +38,12 @@ export const COMMAND_CAR_SEATS = 6;
 export function commandCallSign(station: string): string {
   const m = station.match(/([가-힣]+)소방서/);
   return `${m ? m[1] : station}10`;
+}
+
+/** 화재조사차 무선 호출명 — 소방서 이름 + 15 (예: 강남소방서 → 강남15) */
+export function investigationCallSign(station: string): string {
+  const m = station.match(/([가-힣]+)소방서/);
+  return `${m ? m[1] : station}15`;
 }
 
 /** 조사관이 지휘차 남는 자리(6 - 기본 4명)보다 많으면 화재조사차를 따로 띄운다 */
