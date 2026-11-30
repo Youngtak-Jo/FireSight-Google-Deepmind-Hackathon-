@@ -2,6 +2,7 @@ export type Perspective = 'dispatcher' | 'caller' | 'responder';
 
 import type { StagingSite, PlacementAssessment, HydrantState } from './vehicle-placement.ts';
 import type { TacticsAssessment, TacticsObservations } from './fire-tactics.ts';
+import type { VideoFeed, CommandAlert } from './scene-video.ts';
 
 export type ProvenanceType =
   | 'observation'
@@ -375,6 +376,10 @@ export interface IncidentState {
   tactics?: TacticsAssessment | null;
   /** 현장 대원이 보고한 위험 징후·밀폐도·화재 단계 */
   tacticsObservations?: TacticsObservations;
+  /** 웨어러블캠·현장영상 담당 영상 (scene-video.ts) — 프레임 자체는 서버 메모리에만 */
+  videoFeeds?: VideoFeed[];
+  /** 영상 AI 판단에서 나온 재지휘 경보와 무전 전달·복창 기록 */
+  commandAlerts?: CommandAlert[];
   callState: {
     active: boolean;
     muted: boolean;

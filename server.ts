@@ -59,6 +59,18 @@ import {
   type TacticsObservations,
 } from './src/lib/fire-tactics.ts';
 import { loadNaverWorksConfig, naverWorksStatus, sendChannelText } from './src/lib/naverworks.ts';
+import {
+  analysisPrompt,
+  mergeAlerts,
+  normalizeAnalysis,
+  recentVideoSigns,
+  feedStatus,
+  type CommandAlert,
+  type FeedRole,
+  type FrameAnalysis,
+  type VideoFeed,
+} from './src/lib/scene-video.ts';
+import { DEMO_VIDEO_FEEDS, DEMO_VIDEO_SCRIPT, demoFrameSvg } from './src/lib/scene-video-demo.ts';
 
 const PORT = Number(process.env.PORT) || 3000;
 const DATA_DIR = path.resolve(process.cwd(), '.data');
@@ -172,7 +184,133 @@ function refreshPlacementReview() {
 
 /** 밀폐도·구조대상자·날씨·화재 성상·가연물이 바뀔 때마다 진압 전술·위험요인을 다시 분석 */
 function refreshTactics() {
-  incidentState.tactics = assessTactics(incidentState, incidentState.tacticsObservations);
+  const videoSigns = recentVideoSigns(incidentState.videoFeeds ?? [], Date.now());
+  const obs = incidentState.tacticsObservations || videoSigns.length
+    ? { signs: [], ...incidentState.tacticsObservations, videoSigns }
+    : undefined;
+  incidentState.tactics = assessTactics(incidentState, obs);
+}
+
+/* ───────────── 현장 영상 관제 (웨어러블캠·현장영상 담당) ───────────── */
+const latestFrames = new Map<string, { buf: Buffer; mime: string; at: string }>();
+const analysisBusy = new Set<string>();
+const lastAnalysisAt = new Map<string, number>();
+const ANALYSIS_MIN_INTERVAL_MS = 5000;
+const FRAME_ROLES: FeedRole[] = ['suppression_cam', 'rescue_cam', 'scene_video'];
+let videoDemoTimers: NodeJS.Timeout[] = [];
+
+function upsertFeed(feed: VideoFeed) {
+  const feeds = incidentState.videoFeeds ?? [];
+  const i = feeds.findIndex((f) => f.id === feed.id);
+  incidentState.videoFeeds = i >= 0 ? feeds.map((f, k) => (k === i ? feed : f)) : [...feeds, feed];
+}
+
+/** 새 판단을 반영: 경보 만들기 → 사건 기록 → 전술 재분석 → 화면 갱신 */
+function applyFrameAnalysis(feedId: string, analysis: FrameAnalysis) {
+  const feed = (incidentState.videoFeeds ?? []).find((f) => f.id === feedId);
+  if (!feed) return;
+  const updated: VideoFeed = { ...feed, analysis };
+  upsertFeed(updated);
+  const { alerts, created } = mergeAlerts(incidentState.commandAlerts ?? [], updated, analysis, Date.now());
+  incidentState.commandAlerts = alerts.slice(-200);
+  for (const a of created.filter((x) => x.priority === 'evacuate' || x.priority === 'urgent')) {
+    const evt: TimelineEvent = {
+      id: `${TACTICS_EVENT_PREFIX}video-${a.id}`,
+      type: 'team_message',
+      speaker: `영상 AI · ${updated.unit}`,
+      speakerRole: 'responder',
+      text: `🎥 ${a.title} — ${a.observed} (${updated.locationLabel}). 권고: ${a.command}${a.demo ? ' [시연]' : ''}`,
+      createdAt: new Date().toISOString(),
+      buildingRevision: incidentState.buildingRevision,
+    };
+    incidentState.timeline = upsertTimelineEvent(incidentState.timeline, evt).timeline;
+  }
+  incidentState.revision += 1;
+  broadcastStateUpdate('video_analysis');
+}
+
+async function analyzeFrame(feedId: string, mime: string, buf: Buffer) {
+  const ai = getGeminiClient();
+  const feed = (incidentState.videoFeeds ?? []).find((f) => f.id === feedId);
+  if (!ai || !feed) return;
+  analysisBusy.add(feedId);
+  lastAnalysisAt.set(feedId, Date.now());
+  const at = new Date().toISOString();
+  try {
+    const resp = await ai.models.generateContent({
+      model: 'gemini-4-argon',
+      contents: { parts: [{ inlineData: { mimeType: mime, data: buf.toString('base64') } }, { text: analysisPrompt(feed) }] },
+      config: {
+        responseMimeType: 'application/json',
+        responseSchema: {
+          type: Type.OBJECT,
+          properties: {
+            summary: { type: Type.STRING },
+            smokeDensity: { type: Type.NUMBER },
+            smokeColor: { type: Type.STRING, enum: ['none', 'white', 'gray', 'black', 'yellow'] },
+            smokeLayerLow: { type: Type.BOOLEAN },
+            flamesVisible: { type: Type.BOOLEAN },
+            flameLocation: { type: Type.STRING },
+            signs: { type: Type.ARRAY, items: { type: Type.STRING, enum: Object.keys(SIGN_LABELS) } },
+            victimsVisible: { type: Type.INTEGER },
+            victimNote: { type: Type.STRING },
+            hazards: { type: Type.ARRAY, items: { type: Type.STRING, enum: ['collapse', 'structural_damage', 'electric', 'gas_cylinder', 'hazmat'] } },
+            visibility: { type: Type.STRING, enum: ['good', 'reduced', 'zero'] },
+            confidence: { type: Type.NUMBER },
+          },
+          required: ['summary', 'smokeDensity', 'smokeColor', 'flamesVisible', 'signs', 'victimsVisible', 'hazards', 'visibility', 'confidence'],
+        },
+      },
+    });
+    if (resp.text) applyFrameAnalysis(feedId, normalizeAnalysis(JSON.parse(resp.text), at, 'gemini'));
+  } catch (err) {
+    console.warn('[영상 분석] 실패:', err instanceof Error ? err.message : err);
+  } finally {
+    analysisBusy.delete(feedId);
+  }
+}
+
+function stopVideoDemo() {
+  for (const t of videoDemoTimers) clearTimeout(t);
+  videoDemoTimers = [];
+}
+
+function startVideoDemo() {
+  stopVideoDemo();
+  const now = Date.now();
+  const demoIds = new Set(DEMO_VIDEO_FEEDS.map((f) => f.id));
+  incidentState.videoFeeds = [
+    ...(incidentState.videoFeeds ?? []).filter((f) => !demoIds.has(f.id)),
+    ...DEMO_VIDEO_FEEDS.map((f) => ({ ...f, registeredAt: new Date(now).toISOString(), lastFrameAt: undefined, frameCount: 0, analysis: undefined })),
+  ];
+  incidentState.commandAlerts = (incidentState.commandAlerts ?? []).filter((a) => !demoIds.has(a.feedId));
+  const incidentId = incidentState.id;
+  // 시연용 영상: 3초마다 '프레임'이 들어오는 것처럼 상태를 갱신
+  const end = Math.max(...DEMO_VIDEO_SCRIPT.map((s) => s.atSec)) + 20;
+  for (let t = 0; t <= end; t += 3) {
+    videoDemoTimers.push(
+      setTimeout(() => {
+        if (incidentState.id !== incidentId) return stopVideoDemo();
+        for (const f of incidentState.videoFeeds ?? []) {
+          if (!demoIds.has(f.id)) continue;
+          upsertFeed({ ...f, lastFrameAt: new Date().toISOString(), frameCount: f.frameCount + 1 });
+        }
+      }, t * 1000)
+    );
+  }
+  for (const step of DEMO_VIDEO_SCRIPT) {
+    videoDemoTimers.push(
+      setTimeout(() => {
+        if (incidentState.id !== incidentId) return stopVideoDemo();
+        const f = (incidentState.videoFeeds ?? []).find((x) => x.id === step.feedId);
+        if (!f) return;
+        upsertFeed({ ...f, lastFrameAt: new Date().toISOString(), frameCount: f.frameCount + 1 });
+        applyFrameAnalysis(step.feedId, normalizeAnalysis({ confidence: 0.8, ...step.analysis }, new Date().toISOString(), 'demo'));
+      }, step.atSec * 1000 + 400)
+    );
+  }
+  incidentState.revision += 1;
+  broadcastStateUpdate('video_demo_start');
 }
 
 function broadcastStateUpdate(reason: string) {
@@ -2446,7 +2584,171 @@ Keep it crisp, scannable, and grounded.`,
     }
   });
 
+  // ── 현장 영상 관제 ──
+  app.get('/api/feeds', (_req, res) => {
+    const now = Date.now();
+    res.json({
+      aiEnabled: !!getGeminiClient(),
+      feeds: (incidentState.videoFeeds ?? []).map((f) => ({ ...f, status: feedStatus(f, now) })),
+    });
+  });
+
+  app.post('/api/feeds/register', (req, res) => {
+    const { feedId, unit, role, member, floor, locationLabel } = req.body || {};
+    if (typeof unit !== 'string' || !unit.trim()) {
+      res.status(400).json({ error: '호출명(예: 삼성펌프)을 입력해 주세요.' });
+      return;
+    }
+    const r: FeedRole = FRAME_ROLES.includes(role) ? role : 'suppression_cam';
+    const existing = (incidentState.videoFeeds ?? []).find((f) => f.id === feedId);
+    const feed: VideoFeed = {
+      id: existing?.id ?? `cam-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+      unit: unit.trim().slice(0, 30),
+      role: r,
+      member: typeof member === 'string' ? member.trim().slice(0, 30) || undefined : existing?.member,
+      floor: typeof floor === 'number' && Number.isFinite(floor) ? floor : existing?.floor,
+      locationLabel: typeof locationLabel === 'string' && locationLabel.trim() ? locationLabel.trim().slice(0, 60) : existing?.locationLabel ?? '위치 미상',
+      registeredAt: existing?.registeredAt ?? new Date().toISOString(),
+      lastFrameAt: existing?.lastFrameAt,
+      frameCount: existing?.frameCount ?? 0,
+      analysis: existing?.analysis,
+    };
+    upsertFeed(feed);
+    incidentState.revision += 1;
+    broadcastStateUpdate('video_feed_registered');
+    res.json({ ok: true, feed, aiEnabled: !!getGeminiClient() });
+  });
+
+  app.post('/api/feeds/:id/frame', (req, res) => {
+    const feed = (incidentState.videoFeeds ?? []).find((f) => f.id === req.params.id);
+    if (!feed) {
+      res.status(404).json({ error: '등록되지 않은 영상입니다. 다시 연결해 주세요.' });
+      return;
+    }
+    const url: unknown = req.body?.imageDataUrl;
+    const m = typeof url === 'string' ? url.match(/^data:(image\/(?:jpeg|png|webp));base64,(.+)$/) : null;
+    if (!m) {
+      res.status(400).json({ error: 'JPEG·PNG·WebP 이미지만 받을 수 있습니다.' });
+      return;
+    }
+    const buf = Buffer.from(m[2], 'base64');
+    if (buf.length > 3 * 1024 * 1024) {
+      res.status(413).json({ error: '프레임이 너무 큽니다 (3MB 이하).' });
+      return;
+    }
+    const at = new Date().toISOString();
+    latestFrames.set(feed.id, { buf, mime: m[1], at });
+    const loc = typeof req.body?.locationLabel === 'string' && req.body.locationLabel.trim() ? req.body.locationLabel.trim().slice(0, 60) : feed.locationLabel;
+    upsertFeed({ ...feed, lastFrameAt: at, frameCount: feed.frameCount + 1, locationLabel: loc });
+    const aiEnabled = !!getGeminiClient();
+    const due = Date.now() - (lastAnalysisAt.get(feed.id) ?? 0) >= ANALYSIS_MIN_INTERVAL_MS;
+    const analyzing = aiEnabled && due && !analysisBusy.has(feed.id);
+    if (analyzing) void analyzeFrame(feed.id, m[1], buf);
+    const mine = (incidentState.commandAlerts ?? [])
+      .filter((a) => a.feedId === feed.id && a.status !== 'dismissed')
+      .slice(-3)
+      .map((a) => ({ title: a.title, status: a.status, command: a.command }));
+    res.json({ ok: true, analyzing, aiEnabled, analysis: feed.analysis ?? null, alerts: mine });
+  });
+
+  app.get('/api/feeds/:id/frame', (req, res) => {
+    const feed = (incidentState.videoFeeds ?? []).find((f) => f.id === req.params.id);
+    if (!feed) {
+      res.status(404).end();
+      return;
+    }
+    res.setHeader('Cache-Control', 'no-store');
+    const frame = latestFrames.get(feed.id);
+    if (frame) {
+      res.type(frame.mime).send(frame.buf);
+      return;
+    }
+    if (feed.demo) {
+      res.type('image/svg+xml').send(demoFrameSvg(feed));
+      return;
+    }
+    res.status(204).end();
+  });
+
+  app.post('/api/feeds/demo/start', (_req, res) => {
+    if (!incidentState.building) {
+      res.status(400).json({ error: '사건이 없습니다. 코엑스 데모를 먼저 시작해 주세요.' });
+      return;
+    }
+    startVideoDemo();
+    res.json({ ok: true });
+  });
+
+  app.post('/api/feeds/:id/remove', (req, res) => {
+    incidentState.videoFeeds = (incidentState.videoFeeds ?? []).filter((f) => f.id !== req.params.id);
+    latestFrames.delete(req.params.id);
+    incidentState.revision += 1;
+    broadcastStateUpdate('video_feed_removed');
+    res.json({ ok: true });
+  });
+
+  // 경보 처리: 무전 전달 → 복창 확인 (SOP 103 2.1), 긴급탈출 2차 전파·인원점검 (SOP 104 2.3)
+  app.post('/api/alerts/:id', (req, res) => {
+    const { action, by, command } = req.body || {};
+    const alerts = incidentState.commandAlerts ?? [];
+    const a = alerts.find((x) => x.id === req.params.id);
+    if (!a) {
+      res.status(404).json({ error: '경보를 찾을 수 없습니다.' });
+      return;
+    }
+    const who = typeof by === 'string' && by.trim() ? by.trim().slice(0, 30) : '현장지휘대';
+    const nowIso = new Date().toISOString();
+    const next: CommandAlert = { ...a, evac: { ...a.evac } };
+    let log = '';
+    if (action === 'relay') {
+      if (typeof command === 'string' && command.trim() && command.trim() !== a.command) {
+        next.command = command.trim().slice(0, 300);
+        next.radio = a.kind === 'evacuate' ? a.radio : `${a.unit}, ${a.unit}, 여기 현장지휘대. ${a.observed} 확인. ${next.command}. 복창 바람.`;
+      }
+      next.status = 'relayed';
+      next.relayedAt = nowIso;
+      next.relayedBy = who;
+      log = `📻 무전 지시 ${who} → ${a.kind === 'evacuate' ? '전 진입대원' : a.unit}: ${next.radio}`;
+    } else if (action === 'confirm') {
+      next.status = 'confirmed';
+      next.confirmedAt = nowIso;
+      log = `✅ ${a.unit} 복창 확인 — ${a.title}`;
+    } else if (action === 'dismiss') {
+      next.status = 'dismissed';
+      log = '';
+    } else if (action === 'reopen') {
+      next.status = 'new';
+    } else if (action === 'second_relay' && a.kind === 'evacuate') {
+      next.evac!.secondRelayAt = nowIso;
+      log = `📻 긴급탈출 2차 전파 (${who})`;
+    } else if (action === 'roll_call' && a.kind === 'evacuate') {
+      next.evac!.rollCallAt = nowIso;
+      log = `✅ 긴급탈출 후 인원점검 완료 (${who})`;
+    } else {
+      res.status(400).json({ error: '알 수 없는 처리입니다.' });
+      return;
+    }
+    incidentState.commandAlerts = alerts.map((x) => (x.id === a.id ? next : x));
+    if (log) {
+      const evt: TimelineEvent = {
+        id: `${TACTICS_EVENT_PREFIX}cmd-${a.id}-${action}`,
+        type: 'team_message',
+        speaker: who,
+        speakerRole: 'dispatcher',
+        text: log,
+        createdAt: nowIso,
+        buildingRevision: incidentState.buildingRevision,
+      };
+      incidentState.timeline = upsertTimelineEvent(incidentState.timeline, evt).timeline;
+    }
+    incidentState.revision += 1;
+    broadcastStateUpdate('command_alert');
+    res.json({ ok: true, alert: next });
+  });
+
   app.post('/api/incident/start-demo', (req, res) => {
+    stopVideoDemo();
+    latestFrames.clear();
     cancelActiveDemo();
     const runId = activeDemoRunId;
     const { scenario, scenarioId = 'bradbury_mockup', instant = false } = req.body || {};
