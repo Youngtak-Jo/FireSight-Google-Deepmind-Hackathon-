@@ -362,5 +362,6 @@ export function planEmergencyRoute(routes: ParsedRoute[], opts: AnalyzeOptions):
 /** 카카오 길찾기 차종 (통행료·차종 제약용) */
 export function kakaoCarType(kind: VehicleKind): number {
   // 1 소형, 2 중형, 3 대형, 4 대형화물, 5 특수화물, 6 경차, 7 이륜
-  return kind === 'command' || kind === 'investigation' ? 1 : kind === 'ambulance' ? 2 : kind === 'pump' ? 3 : 4;
+  // 지휘차는 6인승 소형 버스 → 중형
+  return kind === 'investigation' ? 1 : kind === 'command' || kind === 'ambulance' ? 2 : kind === 'pump' ? 3 : 4;
 }

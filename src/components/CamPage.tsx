@@ -68,7 +68,7 @@ export function CamPage() {
 
   const register = async (): Promise<string | null> => {
     if (!unit.trim()) {
-      setMsg('촬영자 호출명(예: 강남지휘)을 먼저 입력하세요.');
+      setMsg('촬영자 호출명(예: 강남10)을 먼저 입력하세요.');
       return null;
     }
     const r = await fetch('/api/feeds/register', {
@@ -184,7 +184,7 @@ export function CamPage() {
               <input
                 value={unit}
                 onChange={(e) => setUnit(e.target.value)}
-                placeholder="예: 강남지휘 (운전대원)"
+                placeholder="예: 강남10 (지휘차)"
                 disabled={mode !== 'idle'}
                 className="mt-0.5 w-full rounded-sm border border-zinc-700 bg-zinc-900 px-2 py-2 text-[15px]"
               />

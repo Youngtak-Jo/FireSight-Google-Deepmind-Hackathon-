@@ -2228,7 +2228,8 @@ export function createResponseVehicle3DAsset(
     : 0xf8fafc;
   const stripeColor = kind === 'pump' ? 0xd4d4d8 : kind === 'rescue' ? 0xf8fafc : 0xdc2626;
   const dims =
-    kind === 'command' || kind === 'investigation' ? { len: 3.6, h: 1.25, w: 1.7, cab: 1.2 }
+    kind === 'investigation' ? { len: 3.6, h: 1.25, w: 1.7, cab: 1.2 }
+    : kind === 'command' ? { len: 4.4, h: 1.6, w: 1.8, cab: 1.1 }
     : kind === 'ambulance' ? { len: 4.4, h: 1.7, w: 1.8, cab: 1.2 }
     : { len: 5.2, h: 1.6, w: 2.0, cab: 1.6 };
   const dark = mat(0x18181b, 0.8, 0.3);
