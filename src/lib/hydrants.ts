@@ -52,8 +52,10 @@ export function hydrantKind(raw: string): HydrantPoint['kind'] {
   if (/급수탑/.test(v)) return '급수탑';
   if (/저수/.test(v)) return '저수조';
   if (/비상/.test(v)) return '비상소화장치';
-  // 소방청 표준 코드 추정: 1 지상식, 2 지하식, 3 급수탑, 4 저수조
-  return ({ '1': '지상식', '2': '지하식', '3': '급수탑', '4': '저수조' } as Record<string, HydrantPoint['kind']>)[v] ?? '미상';
+  // 서울시 소방용수시설 현황(OA-21306) 시설유형코드 — 2025-12-31 자료로 확인:
+  //  1 지하식(42,840개 ≈ 70%) · 2 지상식(16,987개 ≈ 30%) — 서울 지상식 약 30%·지하식 약 70% 통계와 일치
+  //  3 급수탑(시설번호에 '급') · 4 저수조(시설번호에 '저') · 5 기타(43개, 유형 미확인)
+  return ({ '1': '지하식', '2': '지상식', '3': '급수탑', '4': '저수조' } as Record<string, HydrantPoint['kind']>)[v] ?? '미상';
 }
 
 export function usableFlag(raw: string): boolean | null {
@@ -78,7 +80,8 @@ export function parseHydrantCsv(text: string): ParsedHydrants {
   const iLng = findCol(header, /^경도$/, /경도/, /^(lng|lon)/i, /^x$/i);
   const iKind = findCol(header, /시설유형명/, /시설유형/, /유형/, /구분/);
   const iUse = findCol(header, /사용가능/, /사용여부/, /상태/);
-  const iDetail = findCol(header, /상세위치/, /위치명/, /주소/);
+  const iDetail = findCol(header, /상세위치/, /위치명/);
+  const iAddr = findCol(header, /도로명주소/, /주소/);
   const iCenter = findCol(header, /안전센터/, /관할소방서/);
   const iId = findCol(header, /관리번호/, /고유/, /번호/);
   const iDate = findCol(header, /기준일/);
@@ -100,7 +103,7 @@ export function parseHydrantCsv(text: string): ParsedHydrants {
       lng,
       kind: iKind >= 0 ? hydrantKind(c[iKind] ?? '') : '미상',
       usable: iUse >= 0 ? usableFlag(c[iUse] ?? '') : null,
-      detail: iDetail >= 0 ? c[iDetail] : undefined,
+      detail: (iDetail >= 0 && c[iDetail]) || (iAddr >= 0 && c[iAddr] ? c[iAddr].replace(/^서울특별시\s+/, '').replace(/\s+/g, ' ').trim() : undefined) || undefined,
       center: iCenter >= 0 ? c[iCenter] : undefined,
     });
   }
