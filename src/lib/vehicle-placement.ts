@@ -162,6 +162,8 @@ export interface VehicleSpec {
   label: string;
   /** 아웃트리거 전개 폭 (사다리차) */
   deployWidthM?: number;
+  /** 차체 높이 (경광등 제외) — 높이 제한 확인용 */
+  heightM?: number;
 }
 
 export const VEHICLE_SPECS: Record<ResponseUnitKind | 'aerial', VehicleSpec> = {
@@ -169,8 +171,17 @@ export const VEHICLE_SPECS: Record<ResponseUnitKind | 'aerial', VehicleSpec> = {
   tanker: { lengthM: 8.5, widthM: 2.5, wheelbaseM: 4.6, frontOverhangM: 1.4, minTurnRadiusM: 8.5, label: '물탱크차' },
   rescue: { lengthM: 8.5, widthM: 2.5, wheelbaseM: 4.6, frontOverhangM: 1.4, minTurnRadiusM: 8.5, label: '구조공작차' },
   ambulance: { lengthM: 6.0, widthM: 2.1, wheelbaseM: 3.7, frontOverhangM: 0.9, minTurnRadiusM: 6.5, label: '구급차' },
-  // 지휘차: 6인승 소형 버스 (일반 제원)
-  command: { lengthM: 6.2, widthM: 2.1, wheelbaseM: 3.7, frontOverhangM: 1.0, minTurnRadiusM: 6.6, label: '지휘차 (소형 버스)' },
+  // 지휘차: 서울소방 현장지휘차 = 현대 카운티 단축 (현대자동차 공식 제원: 전장 6,375·전폭 2,035·전고 2,795·
+  // 축거 3,350·앞 오버행 1,220mm). 최소회전반경은 공식 제원표에 없어 축거로 추정한 값 (6.5m).
+  command: {
+    lengthM: 6.375,
+    widthM: 2.035,
+    wheelbaseM: 3.35,
+    frontOverhangM: 1.22,
+    minTurnRadiusM: 6.5,
+    heightM: 2.8,
+    label: '지휘차 (현대 카운티 단축)',
+  },
   investigation: { lengthM: 5.3, widthM: 1.9, wheelbaseM: 3.1, frontOverhangM: 0.9, minTurnRadiusM: 6.0, label: '화재조사차' },
   aerial: { lengthM: 11.5, widthM: 2.5, wheelbaseM: 5.8, frontOverhangM: 1.6, minTurnRadiusM: 11.0, label: '굴절·고가사다리차', deployWidthM: 5.5 },
 };
