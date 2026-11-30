@@ -55,14 +55,15 @@ export function buildLocalAskAiAnswer(state: IncidentState, question: string): s
 
   const staging = state.scene.stagingCandidates.filter((s) => s.units?.length);
   if (staging.length) {
-    lines.push('', '| 차량 배치 위치 | 차량 | 최단 도착 |', '| :--- | :--- | :--- |');
+    lines.push('', '| 차량 배치 위치 | 차량 | 최단 도착 | 배치 검토 |', '| :--- | :--- | :--- | :--- |');
     for (const s of staging) {
       const units = s.units!;
       const fastest = units
         .map((u) => u.routeDurationSeconds)
         .filter((v): v is number => typeof v === 'number')
         .sort((a, b) => a - b)[0];
-      lines.push(`| ${s.label} | ${units.map((u) => u.callSign).join(', ')} | ${minutes(fastest)} |`);
+      const pl = s.placement;
+      lines.push(`| ${s.label} | ${units.map((u) => u.callSign).join(', ')} | ${minutes(fastest)} | ${pl ? `${pl.verdict} · ${pl.warnings[0] ?? pl.trafficControl}` : '-'} |`);
     }
   }
 
@@ -70,6 +71,14 @@ export function buildLocalAskAiAnswer(state: IncidentState, question: string): s
   if (checks.length) {
     lines.push('', '**확인 필요**');
     for (const c of checks) lines.push(`- ${c}`);
+  }
+
+  if (/배치|부서|소화전|골목|통제/.test(question)) {
+    const bad = state.scene.stagingCandidates.filter((s) => s.placement && s.placement.verdict !== '적합');
+    if (bad.length) {
+      lines.push('', '**차량 배치 다시 볼 곳**');
+      for (const s of bad) lines.push(`- ${s.label.split('—')[0].trim()}: ${s.placement!.verdict} — ${s.placement!.warnings.slice(0, 2).join(' / ')}`);
+    }
   }
 
   if (/위치\s*미상|수색|탐색|못\s*찾|실종/.test(question) && p.unknownLocationCount) {

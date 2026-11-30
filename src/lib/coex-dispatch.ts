@@ -32,6 +32,7 @@ import type {
   SceneSpec,
   StagingCandidate,
 } from './incident-engine.ts';
+import type { StagingSite } from './vehicle-placement.ts';
 
 export const COEX_ROUTE_MEASURED_AT = '2026-11-28(토) 13:15, 일반 차량 기준';
 
@@ -147,7 +148,70 @@ function staging(
   };
 }
 
+/**
+ * 배치 위치별 도로·공간 정보 (차량 배치 위치 검토용).
+ * 차로 수·연석 길이는 지도 기준 추정값 — 선착대가 무전으로 폭을 알려주면 화면에서 바로 고친다.
+ * 도로 등급은 도로명 끝말(대로·로·길)로 판단 (도로명주소법 시행령 제3조).
+ */
+export const COEX_SITES: Record<string, StagingSite> = {
+  'stg-north': {
+    road: { name: '봉은사로', lanesEachWay: 3, sidewalk: true, busStopNear: true, crosswalkNear: true },
+    side: 'north',
+    distanceToBuildingM: 25,
+    toEntranceM: 30,
+    curbLengthM: 45,
+    turnaround: true,
+    note: '편도 차로 수 추정 — 현장 확인',
+  },
+  'stg-east': {
+    road: { name: '영동대로', lanesEachWay: 5, sidewalk: true, busStopNear: true, crosswalkNear: true },
+    side: 'east',
+    distanceToBuildingM: 20,
+    toEntranceM: 25,
+    curbLengthM: 50,
+    turnaround: true,
+    note: '영동대로 지하 공사 구간 — 차로 축소 여부 확인',
+  },
+  'stg-west': {
+    road: { name: '테헤란로87길', sidewalk: false },
+    side: 'west',
+    distanceToBuildingM: 10,
+    toEntranceM: 15,
+    curbLengthM: 25,
+    turnaround: false,
+    note: '이면도로 — 폭 미확인',
+  },
+  'stg-south': {
+    road: { name: '테헤란로', lanesEachWay: 5, sidewalk: true, busStopNear: true, crosswalkNear: true },
+    side: 'south',
+    distanceToBuildingM: 30,
+    toEntranceM: 40,
+    curbLengthM: 40,
+    turnaround: true,
+  },
+  'stg-command': {
+    road: { name: '봉은사로', lanesEachWay: 3, sidewalk: true, intersectionNear: true, crosswalkNear: true },
+    side: 'north',
+    distanceToBuildingM: 120,
+    toEntranceM: 150,
+    curbLengthM: 20,
+    turnaround: true,
+  },
+  'stg-med-north': {
+    road: { name: '봉은사로', lanesEachWay: 3, sidewalk: true },
+    side: 'north',
+    distanceToBuildingM: 40,
+    toEntranceM: 60,
+    curbLengthM: 55,
+    turnaround: true,
+  },
+};
+
 export function createCoexStaging(rev: number): StagingCandidate[] {
+  return createCoexStagingBase(rev).map((s) => (COEX_SITES[s.id] ? { ...s, site: COEX_SITES[s.id] } : s));
+}
+
+function createCoexStagingBase(rev: number): StagingCandidate[] {
   return [
     staging(
       'stg-north',

@@ -41,6 +41,9 @@ import {
 } from './src/lib/kr119-intake.ts';
 import { withModelFallback } from './src/lib/gemini-fallback.ts';
 import { buildLocalAskAiAnswer } from './src/lib/ask-ai-local.ts';
+import { applyPlacementReview } from './src/lib/placement-review.ts';
+import { hydrantDb, hydrantStateNear, loadHydrants } from './src/lib/hydrant-source.ts';
+import type { PedestrianLevel } from './src/lib/vehicle-placement.ts';
 
 const PORT = Number(process.env.PORT) || 3000;
 const DATA_DIR = path.resolve(process.cwd(), '.data');
@@ -136,7 +139,28 @@ interface ActiveLiveSessionEntry {
 }
 const activeLiveSessions = new Map<string, ActiveLiveSessionEntry>();
 
+// 서울 실시간 도시데이터의 인파 수준 (차량 배치 위치 검토에 사용)
+let lastPedestrianLevel: PedestrianLevel | null = null;
+let hydrantCenterKey = '';
+
+/** 소화전·날씨·차량이 바뀔 때마다 차량 배치 위치 검토를 다시 한다 */
+function refreshPlacementReview() {
+  const b = incidentState.building;
+  if (!b) return;
+  const key = `${b.coordinates.lat.toFixed(5)},${b.coordinates.lng.toFixed(5)}:${hydrantDb.status}`;
+  if (key !== hydrantCenterKey || !incidentState.hydrants) {
+    incidentState.hydrants = hydrantStateNear(b.coordinates);
+    hydrantCenterKey = key;
+  }
+  incidentState = applyPlacementReview(incidentState, lastPedestrianLevel);
+}
+
 function broadcastStateUpdate(reason: string) {
+  try {
+    refreshPlacementReview();
+  } catch (err) {
+    console.warn('[placement] 검토 실패:', err);
+  }
   saveIncidentState(incidentState);
   const payload = JSON.stringify({
     type: 'incident_state',
@@ -2062,10 +2086,72 @@ Keep it crisp, scannable, and grounded.`,
           ITS_API_KEY: process.env.ITS_API_KEY,
         },
       });
+      const lvl = overview.city?.crowd?.level;
+      const next = lvl && ['여유', '보통', '약간 붐빔', '붐빔'].includes(lvl) ? (lvl as PedestrianLevel) : null;
+      if (next !== lastPedestrianLevel) {
+        lastPedestrianLevel = next;
+        broadcastStateUpdate('pedestrian_level');
+      }
       res.json(overview);
     } catch (err: any) {
       res.status(500).json({ error: String(err?.message || err) });
     }
+  });
+
+  // 소화전 자료 상태 (서울시 소방용수시설 현황)
+  app.get('/api/hydrants/status', (_req, res) => {
+    const near = incidentState.hydrants;
+    res.json({
+      status: hydrantDb.status,
+      message: hydrantDb.message,
+      total: hydrantDb.items.length,
+      basisDate: hydrantDb.basisDate,
+      header: hydrantDb.header,
+      loadedFrom: hydrantDb.loadedFrom,
+      nearCount: near?.items.length ?? 0,
+      nearest: near?.items.slice(0, 5),
+    });
+  });
+
+  app.post('/api/hydrants/reload', async (_req, res) => {
+    hydrantDb.status = 'idle';
+    await loadHydrants(DATA_DIR);
+    hydrantCenterKey = '';
+    broadcastStateUpdate('hydrants_loaded');
+    res.json({ status: hydrantDb.status, message: hydrantDb.message });
+  });
+
+  // 선착대가 무전으로 알려준 도로 폭·차로 수 등을 반영해 차량 배치 위치를 다시 검토
+  app.post('/api/incident/staging-site', (req, res) => {
+    const { stagingId, widthM, lanesEachWay, sidewalk, turnaround, curbLengthM, overheadWires } = req.body || {};
+    const idx = incidentState.scene.stagingCandidates.findIndex((s) => s.id === stagingId);
+    if (idx < 0 || !incidentState.scene.stagingCandidates[idx].site) {
+      res.status(404).json({ error: '도로 정보가 있는 배치 위치를 찾지 못했습니다.' });
+      return;
+    }
+    const num = (v: unknown, min: number, max: number) =>
+      typeof v === 'number' && Number.isFinite(v) && v >= min && v <= max ? v : undefined;
+    const cur = incidentState.scene.stagingCandidates[idx];
+    const site = cur.site!;
+    const fieldWidth = num(widthM, 2, 80);
+    const nextSite = {
+      ...site,
+      note: fieldWidth && /폭 미확인/.test(site.note ?? '') ? `현장 확인 폭 ${fieldWidth}m` : site.note,
+      curbLengthM: num(curbLengthM, 5, 300) ?? site.curbLengthM,
+      turnaround: typeof turnaround === 'boolean' ? turnaround : site.turnaround,
+      road: {
+        ...site.road,
+        widthM: widthM === null ? undefined : fieldWidth ?? site.road.widthM,
+        lanesEachWay: num(lanesEachWay, 1, 8) ?? site.road.lanesEachWay,
+        sidewalk: typeof sidewalk === 'boolean' ? sidewalk : site.road.sidewalk,
+        overheadWires: typeof overheadWires === 'boolean' ? overheadWires : site.road.overheadWires,
+      },
+    };
+    const stagingCandidates = [...incidentState.scene.stagingCandidates];
+    stagingCandidates[idx] = { ...cur, site: nextSite };
+    incidentState = { ...incidentState, scene: { ...incidentState.scene, stagingCandidates }, revision: incidentState.revision + 1 };
+    broadcastStateUpdate('staging_site_updated');
+    res.json({ ok: true, placement: incidentState.scene.stagingCandidates[idx].placement });
   });
 
   app.post('/api/incident/start-demo', (req, res) => {
@@ -2323,6 +2409,10 @@ Keep it crisp, scannable, and grounded.`,
             .map(([fl, c]) => `${c} on L${fl}`)
             .join(', ')}; Unknown location: ${incidentState.peopleSummary.unknownLocationCount}).`,
           `- Weather: ${incidentState.weather.temperatureCelsius}°C, RH ${incidentState.weather.relativeHumidity}%, Wind FROM ${incidentState.weather.windCardinalFrom} (${incidentState.weather.windSpeedKmh} km/h).`,
+          `- 차량 배치 검토(도로 등급·통로 3m·교통/보행 통제·소화전): ${incidentState.scene.stagingCandidates
+            .filter((st) => st.placement)
+            .map((st) => `${st.label.split('—')[0].trim()}=${st.placement!.verdict}(${st.placement!.score}) ${st.placement!.trafficControl}; 물: ${st.placement!.waterSupply}${st.placement!.warnings[0] ? `; 주의: ${st.placement!.warnings[0]}` : ''}`)
+            .join(' | ')}`,
           `\nQuestion from ${questionEvt.speaker}: "${text.trim()}"`,
           `Format your response in clean Markdown using **bold** key facts and a compact GFM Markdown table when summarizing compartments, hazards, or people accountability. Do not include generic disclaimer boilerplate.`,
           `반드시 한국어로 답하라. 소방 현장 용어(선착대, 구조대상자, 대응단계, 급기측·배기측, 차량 배치 위치 등)를 쓰고, 출처는 신고자 진술·현장 보고·도면·AI 추정으로 구분해 표기하라. 5줄 이내 요약 후 필요하면 표 1개.`,
@@ -3057,6 +3147,13 @@ Keep it crisp, scannable, and grounded.`,
       res.sendFile(path.join(distPath, 'index.html'));
     });
   }
+
+  // 소화전 자료는 뒤에서 불러온다 (처음 한 번 내려받아 .data/ 에 저장)
+  void loadHydrants(DATA_DIR).then((db) => {
+    console.log(`[소화전] ${db.status === 'ok' ? db.message : `불러오기 실패 — ${db.message}`}`);
+    hydrantCenterKey = '';
+    if (incidentState.building) broadcastStateUpdate('hydrants_loaded');
+  });
 
   server.listen(PORT, '0.0.0.0', () => {
     console.log(`FireSight full-stack server running on http://0.0.0.0:${PORT}`);

@@ -831,6 +831,13 @@ export default function App() {
                     incident={incident}
                     mapsApiKey={mapsApiKey}
                     isDispatcher={perspective === 'dispatcher'}
+                    onUpdateStagingSite={(stagingId, patch) =>
+                      void fetch('/api/incident/staging-site', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ stagingId, ...patch }),
+                      })
+                    }
                     onSwitchTo3D={() => {
                       setWorkspaceMode('3d');
                       setMobileTab('3d');
