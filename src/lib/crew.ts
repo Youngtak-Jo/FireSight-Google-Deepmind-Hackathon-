@@ -4,8 +4,9 @@
  * 운전대원(현장) 확인 사항:
  *  - 지휘차(조사관 동승 없음): 현장대응단장(현장지휘관)·운전대원·통신 담당(지휘보조·상황관리)·안전담당 4명.
  *  - 현장영상 담당은 지휘차 운전대원이 겸하는 경우가 일반적이다.
- *  - 화재조사관이 3명인 소방서는 화재조사차가 따로 출동하고,
- *    2명인 소방서는 화재조사관이 지휘차에 같이 탄다.
+ *  - 지휘차는 6인승 소형 버스, 무선 호출명은 소방서 이름 + 10 (예: 강남10).
+ *  - 조사관 2명이면 지휘차 4명 + 2명 = 6명으로 같이 타고,
+ *    3명이면 한 자리가 모자라 화재조사차로 따로 출동한다.
  *  - 강남소방서는 화재조사관 3명 → 화재조사차가 같이 출동한다.
  * 그 밖의 인원·업무는 일반적인 구성(가정)이며 소방서마다 다를 수 있다.
  */
@@ -29,9 +30,19 @@ export function investigatorsOf(station: string): 2 | 3 | undefined {
   return key ? STATION_FIRE_INVESTIGATORS[key] : undefined;
 }
 
-/** 화재조사관 3명인 소방서만 화재조사차를 따로 띄운다 */
+/** 지휘차 좌석 (6인승 소형 버스) */
+export const COMMAND_CAR_SEATS = 6;
+
+/** 지휘차 무선 호출명 — 소방서 이름 + 10 (예: 강남소방서 → 강남10) */
+export function commandCallSign(station: string): string {
+  const m = station.match(/([가-힣]+)소방서/);
+  return `${m ? m[1] : station}10`;
+}
+
+/** 조사관이 지휘차 남는 자리(6 - 기본 4명)보다 많으면 화재조사차를 따로 띄운다 */
 export function hasInvestigationCar(station: string): boolean {
-  return investigatorsOf(station) === 3;
+  const inv = investigatorsOf(station);
+  return inv !== undefined && inv > COMMAND_CAR_SEATS - commandBaseCount();
 }
 
 const INVESTIGATOR_DUTIES = [
@@ -80,12 +91,22 @@ export const CREW_TEMPLATES: Record<ResponseUnitKind, CrewSeat[]> = {
   investigation: [{ role: '화재조사관', count: 3, duties: ['화재조사차 운전', ...INVESTIGATOR_DUTIES], confirmed: true }],
 };
 
+function commandBaseCount() {
+  return CREW_TEMPLATES.command.reduce((n, s) => n + s.count, 0);
+}
+
 /** 이 출동대의 탑승 구성 (소방서 화재조사관 수 반영) */
 export function crewFor(unit: Pick<ResponseUnit, 'kind' | 'station'>): CrewSeat[] {
   const seats = CREW_TEMPLATES[unit.kind].map((s) => ({ ...s, duties: [...s.duties] }));
   if (unit.kind === 'command') {
     const inv = investigatorsOf(unit.station);
-    if (inv === 2) seats.push({ role: '화재조사관 (지휘차 동승)', count: 2, duties: INVESTIGATOR_DUTIES, confirmed: true });
+    if (inv && !hasInvestigationCar(unit.station)) {
+      seats.push({ role: '화재조사관 (지휘차 동승)', count: inv, duties: INVESTIGATOR_DUTIES, confirmed: true });
+    }
+  }
+  if (unit.kind === 'investigation') {
+    const inv = investigatorsOf(unit.station);
+    if (inv) seats[0] = { ...seats[0], count: inv };
   }
   return seats;
 }

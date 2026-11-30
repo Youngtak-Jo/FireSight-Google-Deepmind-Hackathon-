@@ -169,7 +169,8 @@ export const VEHICLE_SPECS: Record<ResponseUnitKind | 'aerial', VehicleSpec> = {
   tanker: { lengthM: 8.5, widthM: 2.5, wheelbaseM: 4.6, frontOverhangM: 1.4, minTurnRadiusM: 8.5, label: '물탱크차' },
   rescue: { lengthM: 8.5, widthM: 2.5, wheelbaseM: 4.6, frontOverhangM: 1.4, minTurnRadiusM: 8.5, label: '구조공작차' },
   ambulance: { lengthM: 6.0, widthM: 2.1, wheelbaseM: 3.7, frontOverhangM: 0.9, minTurnRadiusM: 6.5, label: '구급차' },
-  command: { lengthM: 5.5, widthM: 2.0, wheelbaseM: 3.0, frontOverhangM: 0.9, minTurnRadiusM: 6.0, label: '지휘차' },
+  // 지휘차: 6인승 소형 버스 (일반 제원)
+  command: { lengthM: 6.2, widthM: 2.1, wheelbaseM: 3.7, frontOverhangM: 1.0, minTurnRadiusM: 6.6, label: '지휘차 (소형 버스)' },
   investigation: { lengthM: 5.3, widthM: 1.9, wheelbaseM: 3.1, frontOverhangM: 0.9, minTurnRadiusM: 6.0, label: '화재조사차' },
   aerial: { lengthM: 11.5, widthM: 2.5, wheelbaseM: 5.8, frontOverhangM: 1.6, minTurnRadiusM: 11.0, label: '굴절·고가사다리차', deployWidthM: 5.5 },
 };

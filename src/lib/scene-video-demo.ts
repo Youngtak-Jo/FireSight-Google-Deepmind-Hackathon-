@@ -8,7 +8,7 @@ import { FEED_ROLE_LABEL, type FrameAnalysis, type VideoFeed } from './scene-vid
 export const DEMO_VIDEO_FEEDS: VideoFeed[] = [
   {
     id: 'demo-phone-1',
-    unit: '강남지휘',
+    unit: '강남10',
     member: '지휘차 운전대원 (현장영상 겸임)',
     targetUnit: '삼성펌프',
     role: 'scene_video',
