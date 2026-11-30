@@ -47,6 +47,8 @@ export interface TacticsObservations {
   note?: string;
   updatedAt?: string;
   reportedBy?: string;
+  /** 웨어러블캠·현장영상 AI가 최근 본 징후 (scene-video.ts) */
+  videoSigns?: Array<{ sign: SignId; feedId: string; unit: string; at: string }>;
 }
 
 export interface Judgement<T> {
@@ -196,6 +198,8 @@ interface Context {
   smokeOnlySpaces: number;
   elapsedMin: number | null;
   signs: Set<SignId>;
+  /** 영상으로만 확인된 징후 → 본 단위 */
+  videoOnly: Map<SignId, string[]>;
 }
 
 function buildContext(state: IncidentState, obs: TacticsObservations | undefined, now: number): Context {
@@ -209,7 +213,15 @@ function buildContext(state: IncidentState, obs: TacticsObservations | undefined
     : [];
   const reported = zones.map((z) => Date.parse(z.reportedAt)).filter(Number.isFinite);
   const text = reportText(state);
-  const signs = new Set<SignId>([...signsFromText(text), ...(obs?.signs ?? [])]);
+  const manual = new Set<SignId>([...signsFromText(text), ...(obs?.signs ?? [])]);
+  const videoOnly = new Map<SignId, string[]>();
+  for (const v of obs?.videoSigns ?? []) {
+    if (manual.has(v.sign)) continue;
+    const units = videoOnly.get(v.sign) ?? [];
+    if (!units.includes(v.unit)) units.push(v.unit);
+    videoOnly.set(v.sign, units);
+  }
+  const signs = new Set<SignId>([...manual, ...videoOnly.keys()]);
   return {
     state,
     text,
@@ -224,6 +236,7 @@ function buildContext(state: IncidentState, obs: TacticsObservations | undefined
     smokeOnlySpaces: zones.filter((z) => !z.hasFlames && z.smokeDensity >= 0.5).length,
     elapsedMin: reported.length ? Math.max(0, (now - Math.min(...reported)) / 60000) : null,
     signs,
+    videoOnly,
   };
 }
 
@@ -410,7 +423,9 @@ function judgeVictims(c: Context, obs?: TacticsObservations): TacticsAssessment[
 /* ───────────── 대원 위험요인 (SOP 210 등) ───────────── */
 
 function observedOf(c: Context, ids: SignId[]): string[] {
-  return ids.filter((s) => c.signs.has(s)).map((s) => SIGN_LABELS[s]);
+  return ids
+    .filter((s) => c.signs.has(s))
+    .map((s) => (c.videoOnly.has(s) ? `${SIGN_LABELS[s]} (영상·${c.videoOnly.get(s)!.join('·')})` : SIGN_LABELS[s]));
 }
 
 function raise(level: RiskLevel, observed: string[]): RiskLevel {
