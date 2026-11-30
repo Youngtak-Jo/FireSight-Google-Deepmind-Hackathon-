@@ -272,6 +272,12 @@ export function analyzeRoute(route: ParsedRoute, opts: AnalyzeOptions): RouteAna
     } else maneuvers.push({ ...m });
   }
 
+  // 짧고 효과 적은 안내는 뺀다 — 전용차로·중앙선 넘기·통행 불가는 항상 남김
+  const KEEP: ManeuverKind[] = ['central_bus_lane', 'curb_bus_lane', 'cross_center', 'blocked'];
+  for (let i = maneuvers.length - 1; i >= 0; i--) {
+    if (!KEEP.includes(maneuvers[i].kind) && maneuvers[i].savedS < 20) maneuvers.splice(i, 1);
+  }
+
   // 신호 교차로 통과 (제29조②·제30조4호) — 로·대로 교차로 수를 경로 전체로 한 번 안내
   const totalSignals = route.roads.reduce(
     (s, r) => s + (roadClassOf(r.name) === '길' || roadClassOf(r.name) === '기타' ? 0 : Math.floor(r.distanceM / EMERGENCY_MODEL.signalSpacingM)),
