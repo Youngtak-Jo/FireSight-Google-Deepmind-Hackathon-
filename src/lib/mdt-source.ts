@@ -118,22 +118,41 @@ export interface HospitalHit {
   distanceM: number;
 }
 
-/** 사고 지점 주변 응급실(병원 분류) — 수용 가능 여부·병상은 별도 확인 필요 */
+/**
+ * 사고 지점 주변 응급실(병원 분류) — 수용 가능 여부·병상은 별도 확인 필요.
+ * 카카오 장소 이름에 '응급실'이 잘 안 들어가서 여러 검색어 결과를 합친다.
+ */
 export async function searchEmergencyRooms(key: string, at: { lat: number; lng: number }): Promise<HospitalHit[]> {
-  const url =
-    `https://dapi.kakao.com/v2/local/search/keyword.json?query=${encodeURIComponent('응급실')}` +
-    `&category_group_code=HP8&x=${at.lng}&y=${at.lat}&radius=10000&sort=distance&size=15`;
-  const r = await fetch(url, { headers: { Authorization: `KakaoAK ${key}` }, signal: AbortSignal.timeout(8000) });
-  if (!r.ok) throw new Error(`카카오 장소 검색 HTTP ${r.status}`);
-  const j: any = await r.json();
-  return (j?.documents ?? [])
-    .map((d: any) => ({
-      name: String(d.place_name),
-      address: String(d.road_address_name || d.address_name || ''),
-      phone: d.phone || undefined,
-      lat: Number(d.y),
-      lng: Number(d.x),
-      distanceM: Number(d.distance) || 0,
-    }))
-    .filter((h: HospitalHit) => Number.isFinite(h.lat) && Number.isFinite(h.lng));
+  const one = async (query: string) => {
+    const url =
+      `https://dapi.kakao.com/v2/local/search/keyword.json?query=${encodeURIComponent(query)}` +
+      `&category_group_code=HP8&x=${at.lng}&y=${at.lat}&radius=10000&sort=distance&size=15`;
+    const r = await fetch(url, { headers: { Authorization: `KakaoAK ${key}` }, signal: AbortSignal.timeout(8000) });
+    if (!r.ok) throw new Error(`카카오 장소 검색 HTTP ${r.status}`);
+    const j: any = await r.json();
+    return (j?.documents ?? []) as any[];
+  };
+  const results = await Promise.allSettled(['응급의료센터', '응급실', '종합병원', '대학병원'].map(one));
+  const byName = new Map<string, HospitalHit>();
+  for (const res of results) {
+    if (res.status !== 'fulfilled') continue;
+    for (const d of res.value) {
+      const h: HospitalHit = {
+        name: String(d.place_name),
+        address: String(d.road_address_name || d.address_name || ''),
+        phone: d.phone || undefined,
+        lat: Number(d.y),
+        lng: Number(d.x),
+        distanceM: Number(d.distance) || 0,
+      };
+      // 장례식장·주차장 등 병원 부속 장소는 뺀다
+      if (!Number.isFinite(h.lat) || /장례|주차|약국|매점|카페/.test(h.name)) continue;
+      if (!byName.has(h.name)) byName.set(h.name, h);
+    }
+  }
+  if (!byName.size) {
+    const err = results.find((x) => x.status === 'rejected') as PromiseRejectedResult | undefined;
+    if (err) throw new Error(String(err.reason?.message || err.reason));
+  }
+  return [...byName.values()].sort((a, b) => a.distanceM - b.distanceM);
 }
