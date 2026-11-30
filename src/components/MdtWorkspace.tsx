@@ -1,7 +1,37 @@
 import * as React from 'react';
-import { Navigation, Siren, Hospital, ShieldAlert, Clock, Route as RouteIcon, Bus, CornerDownRight, Scale, RefreshCw, TriangleAlert } from 'lucide-react';
+import {
+  Navigation,
+  Siren,
+  Hospital,
+  ShieldAlert,
+  Clock,
+  Route as RouteIcon,
+  Bus,
+  CornerDownRight,
+  Scale,
+  RefreshCw,
+  TriangleAlert,
+  Volume2,
+  VolumeX,
+  Play,
+  Square,
+  LocateFixed,
+  WifiOff,
+  FileText,
+  BedDouble,
+} from 'lucide-react';
 import type { IncidentState, ResponseUnit } from '../lib/incident-engine';
 import type { EmergencyPlan, Maneuver, RouteAnalysis } from '../lib/emergency-routing';
+import { buildRouteLine, buildCues, dueAnnouncements, locateOnRoute, nextCue, pointAt, startText, type LngLat } from '../lib/mdt-voice';
+import {
+  saveRoute,
+  loadRoute,
+  saveDispatchCards,
+  loadDispatchCards,
+  isNetworkFailure,
+  ageText,
+  type DispatchCard,
+} from '../lib/mdt-offline';
 
 type Mission = 'dispatch' | 'transport';
 
@@ -24,6 +54,39 @@ interface HospitalHit {
   lat: number;
   lng: number;
   distanceM: number;
+  division?: string;
+  beds?: {
+    erBeds: number | null;
+    ct: boolean | null;
+    mri: boolean | null;
+    angio: boolean | null;
+    ventilator: boolean | null;
+    updatedAt?: string;
+  } | null;
+}
+
+/** 한국어 음성 (브라우저 내장) */
+function speak(text: string) {
+  try {
+    const synth = window.speechSynthesis;
+    if (!synth) return;
+    const u = new SpeechSynthesisUtterance(text);
+    u.lang = 'ko-KR';
+    u.rate = 1.05;
+    const ko = synth.getVoices().find((v) => v.lang?.startsWith('ko'));
+    if (ko) u.voice = ko;
+    synth.speak(u);
+  } catch {
+    /* 음성 미지원 */
+  }
+}
+
+function stopSpeaking() {
+  try {
+    window.speechSynthesis?.cancel();
+  } catch {
+    /* 없음 */
+  }
 }
 
 const STATE_COLOR: Record<number, string> = { 1: '#ef4444', 2: '#f97316', 3: '#eab308', 4: '#22c55e', 6: '#a855f7', 0: '#a1a1aa' };
@@ -48,7 +111,17 @@ const MANEUVER_STYLE: Record<Maneuver['kind'], string> = {
   last_mile: 'border-red-500/60 bg-red-950/30',
 };
 
-function RouteMap({ plan, origin, destination }: { plan: EmergencyPlan; origin: MdtResponse['origin']; destination: MdtResponse['destination'] }) {
+function RouteMap({
+  plan,
+  origin,
+  destination,
+  vehicle,
+}: {
+  plan: EmergencyPlan;
+  origin: MdtResponse['origin'];
+  destination: MdtResponse['destination'];
+  vehicle?: LngLat | null;
+}) {
   const all: RouteAnalysis[] = [plan.best, ...plan.alternatives];
   const pts = all.flatMap((a) => a.segments.flatMap((s) => s.path)).concat([[origin.lng, origin.lat], [destination.lng, destination.lat]]);
   if (!pts.length) return null;
@@ -85,6 +158,12 @@ function RouteMap({ plan, origin, destination }: { plan: EmergencyPlan; origin: 
       <text x={t[0] + 20} y={t[1] + 7} fill="#fecaca" fontSize={22} fontWeight={700}>
         도착 · {destination.label}
       </text>
+      {vehicle && (
+        <g data-testid="mdt-vehicle">
+          <circle cx={P(vehicle[0], vehicle[1])[0]} cy={P(vehicle[0], vehicle[1])[1]} r={22} fill="#f59e0b" opacity={0.25} />
+          <circle cx={P(vehicle[0], vehicle[1])[0]} cy={P(vehicle[0], vehicle[1])[1]} r={11} fill="#f59e0b" stroke="#fff" strokeWidth={3} />
+        </g>
+      )}
     </svg>
   );
 }
@@ -101,16 +180,61 @@ export function MdtWorkspace({ incident }: { incident: IncidentState }) {
   const [data, setData] = React.useState<MdtResponse | null>(null);
   const [error, setError] = React.useState<string | null>(null);
   const [loading, setLoading] = React.useState(false);
+  const [hospitalNote, setHospitalNote] = React.useState<string | null>(null);
+  const [offlineSince, setOfflineSince] = React.useState<string | null>(null);
+  const [voiceOn, setVoiceOn] = React.useState(false);
+  const [simOn, setSimOn] = React.useState(false);
+  const [gpsOn, setGpsOn] = React.useState(false);
+  const [along, setAlong] = React.useState<number | null>(null);
+  const [vehicle, setVehicle] = React.useState<LngLat | null>(null);
+  const [offRouteM, setOffRouteM] = React.useState<number | null>(null);
+  const spokenRef = React.useRef({ spoken: new Set<string>() });
+
+  // 출동 지령 카드: 사건 상태가 바뀔 때마다 이 단말기에 저장 (통신 두절 대비)
+  const liveCards = React.useMemo<DispatchCard[]>(() => {
+    const fz = incident.scene.fireZones[0];
+    const floorName = (lv: number) => incident.scene.floors.find((f) => f.level === lv)?.name ?? (lv < 0 ? `지하${-lv}층` : `${lv}층`);
+    return incident.scene.stagingCandidates.flatMap((s) =>
+      (s.units ?? []).map((u) => {
+        const h = s.placement?.hydrants.find((x) => x.assignedTo?.split(', ').includes(u.callSign));
+        return {
+          callSign: u.callSign,
+          kind: u.kind,
+          role: u.role,
+          stagingLabel: s.label.split('—')[0].trim(),
+          building: incident.building?.name ?? '',
+          address: incident.building?.address ?? '',
+          responseLevel: incident.responseLevel && incident.responseLevel.level > 0 ? incident.responseLevel.label : undefined,
+          fire: fz ? `${floorName(fz.floor)} ${fz.areaLabel} — ${fz.hasFlames ? '화염·연기' : '연기'}` : undefined,
+          people: `구조대상자 ${incident.peopleSummary.totalReported}명${incident.peopleSummary.unknownLocationCount ? ` (위치 미상 ${incident.peopleSummary.unknownLocationCount}명)` : ''}`,
+          hydrant: h ? `${h.kind} 소화전 ${h.distanceM}m${h.detail ? ` · ${h.detail}` : ''} (호스 약 ${h.hoses}본)` : undefined,
+          trafficControl: s.placement?.trafficControl,
+          warnings: (s.placement?.warnings ?? []).slice(0, 2),
+          savedAt: new Date().toISOString(),
+        };
+      })
+    );
+  }, [incident]);
+  React.useEffect(() => {
+    if (liveCards.length) saveDispatchCards(liveCards);
+  }, [liveCards]);
+  const cards = liveCards.length ? liveCards : loadDispatchCards();
+  const card = cards.find((c) => c.callSign === callSign) ?? null;
 
   React.useEffect(() => {
-    if (!callSign && units.length) setCallSign(units[0].u.callSign);
-  }, [units, callSign]);
+    if (!callSign && cards.length) setCallSign(cards[0].callSign);
+  }, [cards, callSign]);
 
   React.useEffect(() => {
     if (mission !== 'transport' || hospitals) return;
     fetch('/api/mdt/hospitals')
       .then((r) => r.json())
-      .then((j) => (j.hospitals ? setHospitals(j.hospitals) : setError(j.error || '병원을 찾지 못했습니다.')))
+      .then((j) => {
+        if (j.hospitals) {
+          setHospitals(j.hospitals);
+          setHospitalNote(j.note ?? null);
+        } else setError(j.error || '병원을 찾지 못했습니다.');
+      })
       .catch(() => setError('병원 검색 실패'));
   }, [mission, hospitals]);
 
@@ -122,18 +246,29 @@ export function MdtWorkspace({ incident }: { incident: IncidentState }) {
     }
     setLoading(true);
     setError(null);
+    let status: number | null = null;
     try {
       const r = await fetch('/api/mdt/route', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ callSign, mission, hospital }),
       });
+      status = r.status;
       const j = await r.json();
       if (!r.ok) throw new Error(j.error || `HTTP ${r.status}`);
       setData(j);
+      setOfflineSince(null);
+      saveRoute(callSign, mission, j);
     } catch (e: any) {
-      setError(String(e?.message || e));
-      setData(null);
+      // 통신이 끊기면 이 단말기에 저장된 마지막 경로를 보여 준다
+      const cached = isNetworkFailure(status) ? loadRoute<MdtResponse>(callSign, mission) : null;
+      if (cached) {
+        setData(cached.data);
+        setOfflineSince(cached.savedAt);
+      } else {
+        setError(isNetworkFailure(status) ? '통신이 끊겼고 이 차량의 저장된 경로가 없습니다. 지령 카드와 무전으로 출동하세요.' : String(e?.message || e));
+        setData(null);
+      }
     } finally {
       setLoading(false);
     }
@@ -143,7 +278,78 @@ export function MdtWorkspace({ incident }: { incident: IncidentState }) {
     void load();
   }, [load]);
 
-  if (!units.length) {
+  // ---- 음성 안내·주행 시뮬레이션·GPS ----
+  const line = React.useMemo(() => (data ? buildRouteLine(data.plan.best.segments) : null), [data]);
+  const cues = React.useMemo(() => (data && line ? buildCues(data.plan, line) : []), [data, line]);
+  const arrivalText = data?.lastMile?.text;
+
+  // 경로가 바뀌면 안내 상태 초기화
+  React.useEffect(() => {
+    spokenRef.current = { spoken: new Set() };
+    setAlong(null);
+    setVehicle(null);
+    setSimOn(false);
+    setOffRouteM(null);
+  }, [data]);
+
+  const startVoice = React.useCallback(() => {
+    if (!data) return;
+    setVoiceOn(true);
+    speak(startText(data.plan, data.destination.label, data.unit.callSign));
+  }, [data]);
+
+  const onProgress = React.useCallback(
+    (a: number) => {
+      if (!line) return;
+      setAlong(a);
+      const texts = dueAnnouncements(cues, line, a, spokenRef.current, arrivalText);
+      if (voiceOn) texts.forEach(speak);
+    },
+    [line, cues, voiceOn, arrivalText]
+  );
+
+  // 주행 시뮬레이션: 긴급 기동 평균 속도의 8배로 경로를 따라 이동 (시연·훈련용)
+  React.useEffect(() => {
+    if (!simOn || !line || !data) return;
+    const mps = (data.plan.best.distanceM / Math.max(1, data.plan.best.emergencyS)) * 8;
+    let a = along ?? 0;
+    const id = window.setInterval(() => {
+      a = Math.min(line.totalM, a + mps * 0.25);
+      setVehicle(pointAt(line, a));
+      onProgress(a);
+      if (a >= line.totalM) setSimOn(false);
+    }, 250);
+    return () => window.clearInterval(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [simOn, line, data]);
+
+  // GPS 따라가기 (단말기 위치 권한 필요)
+  React.useEffect(() => {
+    if (!gpsOn || !line || !('geolocation' in navigator)) return;
+    let warned = false;
+    const id = navigator.geolocation.watchPosition(
+      (pos) => {
+        const p: LngLat = [pos.coords.longitude, pos.coords.latitude];
+        setVehicle(p);
+        const loc = locateOnRoute(line, p);
+        setOffRouteM(Math.round(loc.offM));
+        if (loc.offM > 80) {
+          if (!warned && voiceOn) speak('경로를 벗어났습니다. 다시 탐색합니다.');
+          warned = true;
+          void load();
+          return;
+        }
+        onProgress(loc.alongM);
+      },
+      () => setGpsOn(false),
+      { enableHighAccuracy: true, maximumAge: 2000, timeout: 15000 }
+    );
+    return () => navigator.geolocation.clearWatch(id);
+  }, [gpsOn, line, onProgress, voiceOn, load]);
+
+  const upcoming = along != null ? nextCue(cues, along) : null;
+
+  if (!units.length && !cards.length) {
     return (
       <div className="flex h-full items-center justify-center bg-zinc-950 p-6 text-center text-sm text-zinc-400">
         출동 차량이 정해지면 MDT 경로 안내가 열립니다. (데모 3: 코엑스로 시험해 보세요)
@@ -184,9 +390,9 @@ export function MdtWorkspace({ incident }: { incident: IncidentState }) {
           </button>
         </div>
         <div className="flex gap-1.5 overflow-x-auto pb-1">
-          {units
-            .filter((x) => (mission === 'transport' ? x.u.kind === 'ambulance' : true))
-            .map(({ u }) => (
+          {(units.length ? units.map((x) => x.u) : cards.map((c) => ({ callSign: c.callSign, kind: c.kind })))
+            .filter((u) => (mission === 'transport' ? u.kind === 'ambulance' : true))
+            .map((u) => (
               <button
                 key={u.callSign}
                 type="button"
@@ -215,12 +421,102 @@ export function MdtWorkspace({ incident }: { incident: IncidentState }) {
                   {h.name}
                 </div>
                 <div className="text-zinc-400">{km(h.distanceM)} · {h.phone ?? '전화 미상'}</div>
+                {h.beds && (
+                  <div className="mt-0.5 flex flex-wrap items-center gap-1 text-[11px]">
+                    <span
+                      className={`inline-flex items-center gap-0.5 rounded px-1 font-bold ${
+                        (h.beds.erBeds ?? 0) > 0 ? 'bg-emerald-600 text-white' : 'bg-red-600 text-white'
+                      }`}
+                    >
+                      <BedDouble className="h-3 w-3" /> 응급실 {h.beds.erBeds ?? '?'}
+                    </span>
+                    {h.beds.ct && <span className="rounded border border-zinc-600 px-1">CT</span>}
+                    {h.beds.mri && <span className="rounded border border-zinc-600 px-1">MRI</span>}
+                    {h.beds.angio && <span className="rounded border border-zinc-600 px-1">혈관조영</span>}
+                    {h.beds.ventilator && <span className="rounded border border-zinc-600 px-1">인공호흡기</span>}
+                    {h.beds.updatedAt && <span className="text-zinc-500">{h.beds.updatedAt}</span>}
+                  </div>
+                )}
               </button>
             ))}
             {!hospitals && <span className="text-xs text-zinc-400">주변 응급실 찾는 중…</span>}
           </div>
         )}
+        {mission === 'transport' && hospitalNote && <div className="text-[11px] text-zinc-400">{hospitalNote}</div>}
+        {card && (
+          <details data-testid="mdt-dispatch-card" className="rounded-md border border-zinc-700 bg-zinc-900/80 px-3 py-1.5 text-sm" open>
+            <summary className="cursor-pointer font-bold">
+              <FileText className="mr-1 inline h-4 w-4 text-amber-400" />
+              지령 — {card.building} · {card.stagingLabel}
+              {card.responseLevel ? ` · ${card.responseLevel}` : ''}
+            </summary>
+            <div className="mt-1 grid gap-0.5 text-[13px] text-zinc-200">
+              <div>{card.address}</div>
+              <div>임무: {card.role}</div>
+              {card.fire && <div>화점: {card.fire}</div>}
+              {card.people && <div>{card.people}</div>}
+              {card.hydrant && <div className="text-sky-200">소화전: {card.hydrant}</div>}
+              {card.trafficControl && <div className="text-zinc-400">교통: {card.trafficControl}</div>}
+              {card.warnings.map((w) => (
+                <div key={w} className="text-amber-200">
+                  ⚠ {w}
+                </div>
+              ))}
+            </div>
+          </details>
+        )}
       </div>
+
+      {offlineSince && (
+        <div data-testid="mdt-offline" className="mx-2 mt-2 rounded-md border border-amber-500/60 bg-amber-950/40 px-3 py-2 text-sm font-semibold text-amber-100">
+          <WifiOff className="mr-1 inline h-4 w-4" />
+          통신 두절 — {new Date(offlineSince).toLocaleTimeString('ko-KR')}({ageText(offlineSince)})에 받은 경로를 보여 줍니다. 실시간 교통은 반영 안 됨, 무전으로 상황 확인
+        </div>
+      )}
+      {data && (
+        <div className="mx-2 mt-2 flex flex-wrap items-center gap-2" data-testid="mdt-voice-controls">
+          <button
+            type="button"
+            onClick={() => (voiceOn ? (setVoiceOn(false), stopSpeaking()) : startVoice())}
+            className={`inline-flex items-center gap-1.5 rounded-md px-3 py-2 text-sm font-bold ${voiceOn ? 'bg-sky-600 text-white' : 'border border-zinc-700 bg-zinc-900'}`}
+          >
+            {voiceOn ? <Volume2 className="h-4 w-4" /> : <VolumeX className="h-4 w-4" />}
+            음성 안내 {voiceOn ? '켜짐' : '꺼짐'}
+          </button>
+          <button
+            type="button"
+            data-testid="mdt-sim"
+            onClick={() => {
+              if (!simOn && !voiceOn) startVoice();
+              setGpsOn(false);
+              setSimOn(!simOn);
+            }}
+            className={`inline-flex items-center gap-1.5 rounded-md px-3 py-2 text-sm font-bold ${simOn ? 'bg-amber-500 text-zinc-950' : 'border border-zinc-700 bg-zinc-900'}`}
+          >
+            {simOn ? <Square className="h-4 w-4" /> : <Play className="h-4 w-4" />}
+            {simOn ? '시뮬레이션 멈춤' : '주행 시뮬레이션'}
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setSimOn(false);
+              setGpsOn(!gpsOn);
+            }}
+            className={`inline-flex items-center gap-1.5 rounded-md px-3 py-2 text-sm font-bold ${gpsOn ? 'bg-emerald-600 text-white' : 'border border-zinc-700 bg-zinc-900'}`}
+          >
+            <LocateFixed className="h-4 w-4" />
+            GPS 따라가기 {gpsOn ? '켜짐' : ''}
+          </button>
+          {offRouteM != null && gpsOn && <span className="text-xs text-zinc-400">경로에서 {offRouteM}m</span>}
+        </div>
+      )}
+      {upcoming && (
+        <div data-testid="mdt-next-cue" className="mx-2 mt-2 rounded-lg border-2 border-amber-400 bg-zinc-900 px-4 py-2">
+          <div className="text-3xl font-black text-amber-300">{upcoming.remainingM >= 1000 ? `${(upcoming.remainingM / 1000).toFixed(1)}km` : `${Math.round(upcoming.remainingM / 10) * 10}m`} 앞</div>
+          <div className="text-xl font-bold">{upcoming.cue.maneuver.title}</div>
+          <div className="text-sm text-zinc-300">{upcoming.cue.maneuver.road}</div>
+        </div>
+      )}
 
       {error && (
         <div className="m-2 rounded-md border border-red-500/50 bg-red-950/40 p-3 text-sm text-red-200">
@@ -273,7 +569,7 @@ export function MdtWorkspace({ incident }: { incident: IncidentState }) {
               </div>
             )}
             <div className="relative h-[300px] shrink-0 overflow-hidden rounded-lg border border-zinc-800 lg:h-auto lg:min-h-[260px] lg:flex-1">
-              <RouteMap plan={plan} origin={data.origin} destination={data.destination} />
+              <RouteMap plan={plan} origin={data.origin} destination={data.destination} vehicle={vehicle} />
               <div className="absolute bottom-1 left-1 flex flex-wrap gap-2 rounded bg-zinc-950/85 px-2 py-1 text-[10px]">
                 {[4, 3, 2, 1].map((s) => (
                   <span key={s} className="inline-flex items-center gap-1">

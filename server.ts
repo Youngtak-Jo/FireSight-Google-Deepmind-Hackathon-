@@ -46,6 +46,7 @@ import { hydrantDb, hydrantStateNear, loadHydrants } from './src/lib/hydrant-sou
 import type { PedestrianLevel } from './src/lib/vehicle-placement.ts';
 import { busLaneDb, loadBusLanes, fetchKakaoAlternatives, searchEmergencyRooms } from './src/lib/mdt-source.ts';
 import { parseKakaoRoutes, planEmergencyRoute, type Mission, type VehicleKind } from './src/lib/emergency-routing.ts';
+import { fetchNearbyErWithBeds } from './src/lib/egen.ts';
 
 const PORT = Number(process.env.PORT) || 3000;
 const DATA_DIR = path.resolve(process.cwd(), '.data');
@@ -2152,15 +2153,51 @@ Keep it crisp, scannable, and grounded.`,
 
   app.get('/api/mdt/hospitals', async (req, res) => {
     const key = process.env.KAKAO_REST_API_KEY;
+    const egenKey = process.env.EGEN_API_KEY?.trim();
     const lat = Number(req.query.lat ?? incidentState.building?.coordinates.lat);
     const lng = Number(req.query.lng ?? incidentState.building?.coordinates.lng);
+    let egenError: string | null = null;
+    // 1) 국립중앙의료원 응급의료기관 + 실시간 가용병상 (인증키가 있을 때)
+    if (egenKey && !/MY_|YOUR_/.test(egenKey)) {
+      try {
+        const ers = await fetchNearbyErWithBeds(egenKey, { lat, lng });
+        if (ers.length) {
+          res.json({
+            source: 'egen',
+            hospitals: ers.map((e) => ({
+              name: e.name,
+              address: e.address,
+              phone: e.beds?.erPhone || e.phone,
+              lat: e.lat,
+              lng: e.lng,
+              distanceM: e.distanceKm != null ? Math.round(e.distanceKm * 1000) : 0,
+              division: e.division,
+              beds: e.beds,
+            })),
+            note: '실시간 가용병상: 국립중앙의료원 응급의료정보 — 최종 수용 여부는 구급상황관리센터·병원과 확인',
+          });
+          return;
+        }
+      } catch (err: any) {
+        egenError = String(err?.message || err);
+      }
+    }
+    // 2) 카카오 장소 검색 (병상 정보 없음)
     if (!key || /MY_|YOUR_/.test(key)) {
       res.status(400).json({ error: '카카오 키가 없어 병원을 찾을 수 없습니다.' });
       return;
     }
     try {
       const hits = await searchEmergencyRooms(key, { lat, lng });
-      res.json({ hospitals: hits.slice(0, 8), note: '응급실 수용 가능 여부·병상은 구급상황관리센터 또는 E-gen으로 확인' });
+      res.json({
+        source: 'kakao',
+        hospitals: hits.slice(0, 8),
+        note: egenError
+          ? `실시간 병상 조회 실패 (${egenError}) — 병상은 구급상황관리센터로 확인`
+          : egenKey
+            ? '병상은 구급상황관리센터로 확인'
+            : '실시간 병상: 공공데이터포털 응급의료 인증키(EGEN_API_KEY)를 넣으면 표시됩니다',
+      });
     } catch (err: any) {
       res.status(502).json({ error: String(err?.message || err) });
     }
