@@ -11,6 +11,16 @@ test('지휘차 운전대원이 현장영상 담당을 겸한다', () => {
   assert.equal(driver.confirmed, true);
 });
 
+test('지휘차(조사관 없음): 현장대응단장·운전대원·통신 담당·안전담당 4명', () => {
+  const cmd = crewFor({ kind: 'command', station: '강남소방서' });
+  assert.equal(crewCount(cmd), 4);
+  assert.deepEqual(
+    cmd.map((s) => s.role.split(' ')[0]),
+    ['현장대응단장', '운전대원', '통신', '안전담당']
+  );
+  assert.ok(cmd.every((s) => s.confirmed));
+});
+
 test('화재조사관 3명인 강남소방서는 화재조사차가 따로 출동하고 지휘차에는 동승하지 않는다', () => {
   assert.equal(investigatorsOf('강남소방서 (테헤란로 629)'), 3);
   assert.equal(hasInvestigationCar('강남소방서 (테헤란로 629)'), true);
@@ -28,7 +38,7 @@ test('화재조사관 2명인 소방서는 지휘차에 조사관 2명 동승 (�
   mod.STATION_FIRE_INVESTIGATORS['시험소방서'] = 2;
   const cmd = crewFor({ kind: 'command', station: '시험소방서' });
   assert.equal(cmd.find((s) => s.role.includes('화재조사관'))!.count, 2);
-  assert.equal(crewCount(cmd), 4);
+  assert.equal(crewCount(cmd), 6);
   assert.equal(hasInvestigationCar('시험소방서'), false);
   delete mod.STATION_FIRE_INVESTIGATORS['시험소방서'];
 });
@@ -40,6 +50,6 @@ test('조사관 수를 모르는 소방서는 추정하지 않는다', () => {
 
 test('출동 편성표용 짧은 표기', () => {
   assert.equal(crewShort({ kind: 'pump', station: '' }), '팀장·운전·진압2 (4명)');
-  assert.equal(crewShort({ kind: 'command', station: '강남소방서' }), '현장지휘관·운전·영상 (2명)');
+  assert.equal(crewShort({ kind: 'command', station: '강남소방서' }), '대응단장·운전·영상·통신·안전 (4명)');
   assert.equal(crewShort({ kind: 'investigation', station: '강남소방서' }), '화재조사관3 (3명)');
 });

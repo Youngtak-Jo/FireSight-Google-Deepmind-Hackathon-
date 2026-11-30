@@ -2,6 +2,7 @@
  * 차량별 탑승 대원·인원·업무
  *
  * 운전대원(현장) 확인 사항:
+ *  - 지휘차(조사관 동승 없음): 현장대응단장(현장지휘관)·운전대원·통신 담당(지휘보조·상황관리)·안전담당 4명.
  *  - 현장영상 담당은 지휘차 운전대원이 겸하는 경우가 일반적이다.
  *  - 화재조사관이 3명인 소방서는 화재조사차가 따로 출동하고,
  *    2명인 소방서는 화재조사관이 지휘차에 같이 탄다.
@@ -56,11 +57,23 @@ export const CREW_TEMPLATES: Record<ResponseUnitKind, CrewSeat[]> = {
     { role: '운전대원', count: 1, duties: ['출동·병원 이송 운전 (MDT 병원 이송 경로)', '처치 보조'], confirmed: false },
   ],
   command: [
-    { role: '현장지휘관', count: 1, duties: ['지휘선언', '출동대 임무 부여·재지휘', '대응 단계 판단'], confirmed: false },
+    { role: '현장대응단장 (현장지휘관)', count: 1, duties: ['지휘선언', '출동대 임무 부여·재지휘', '대응 단계 판단'], confirmed: true },
     {
       role: '운전대원 (현장영상 담당 겸임)',
       count: 1,
-      duties: ['지휘차 운전·현장지휘소 배치', '휴대폰 현장영상 촬영·송출 (FireSight 영상 관제)', '지휘 보조'],
+      duties: ['지휘차 운전·현장지휘소 배치', '휴대폰 현장영상 촬영·송출 (FireSight 영상 관제)'],
+      confirmed: true,
+    },
+    {
+      role: '통신 담당 (지휘보조·상황관리)',
+      count: 1,
+      duties: ['무전 송수신·지시 전달·복창 확인 (SOP 103 2.1)', '상황판·지휘 기록 (SOP 103 2.14)', 'FireSight 재지휘 경보 무전 전달'],
+      confirmed: true,
+    },
+    {
+      role: '안전담당',
+      count: 1,
+      duties: ['진입대원 현황·공기호흡기 교대 관리 (SOP 201 3.7)', '위험 징후 감시·긴급탈출 판단 (SOP 104)', 'FireSight 영상 위험 경보 확인'],
       confirmed: true,
     },
   ],
@@ -83,6 +96,12 @@ export const crewCount = (seats: CrewSeat[]) => seats.reduce((n, s) => n + s.cou
 export function crewShort(unit: Pick<ResponseUnit, 'kind' | 'station'>): string {
   const seats = crewFor(unit);
   const short = (r: string) =>
-    r.startsWith('운전대원 (현장영상') ? '운전·영상' : r.startsWith('화재조사관 (지휘차') ? '조사관' : r.replace(/\(.*\)/, '').replace(/대원$/, '').trim();
+    r.startsWith('운전대원 (현장영상')
+      ? '운전·영상'
+      : r.startsWith('화재조사관 (지휘차')
+        ? '조사관'
+        : r.startsWith('현장대응단장')
+          ? '대응단장'
+          : r.replace(/\(.*\)/, '').trim().replace(/대원$/, '').replace(/\s?담당$/, '');
   return `${seats.map((s) => `${short(s.role)}${s.count > 1 ? s.count : ''}`).join('·')} (${crewCount(seats)}명)`;
 }
