@@ -4,6 +4,7 @@ import type { StagingSite, PlacementAssessment, HydrantState } from './vehicle-p
 import type { TacticsAssessment, TacticsObservations } from './fire-tactics.ts';
 import type { VideoFeed, CommandAlert } from './scene-video.ts';
 import type { ClipReview } from './clip-review.ts';
+import type { VictimSearchAssessment } from './victim-search.ts';
 
 export type ProvenanceType =
   | 'observation'
@@ -384,6 +385,8 @@ export interface IncidentState {
   commandAlerts?: CommandAlert[];
   /** 고프로 기록 영상 판독 (활동 후 업로드 → 교대 진입조 브리핑) */
   clipReviews?: ClipReview[];
+  /** 피난심리 반영 구조대상자 위치 확률 추정 (victim-search.ts) */
+  victimSearch?: VictimSearchAssessment | null;
   callState: {
     active: boolean;
     muted: boolean;

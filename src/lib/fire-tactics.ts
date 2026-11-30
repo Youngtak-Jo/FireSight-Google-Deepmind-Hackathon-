@@ -10,6 +10,7 @@
  * 순수 함수 — 서버·화면·테스트가 같은 결과를 본다.
  */
 import type { IncidentState, SceneRoom } from './incident-engine.ts';
+import type { VictimSearchAssessment } from './victim-search.ts';
 
 export type EnclosureLevel = 'open' | 'partial' | 'sealed';
 export type FireStage = 'smoldering' | 'incipient' | 'growth' | 'fully_developed' | 'decay';
@@ -943,7 +944,11 @@ export function assessTactics(state: IncidentState, obs?: TacticsObservations, n
 const RISK_MARK: Record<RiskLevel, string> = { high: '높음', medium: '중간', low: '낮음' };
 
 /** 지휘관에게 보낼 브리핑 (네이버웍스 메시지·복사용 일반 텍스트) */
-export function briefingText(a: TacticsAssessment, opts: { maxTactics?: number; maxRisks?: number } = {}): string {
+export function briefingText(
+  a: TacticsAssessment,
+  opts: { maxTactics?: number; maxRisks?: number } = {},
+  victim?: VictimSearchAssessment | null
+): string {
   const time = new Date(a.generatedAt).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'Asia/Seoul' });
   const L: string[] = [];
   L.push(`[FireSight 진압·구조 전술 브리핑] ${time}`);
@@ -971,6 +976,12 @@ export function briefingText(a: TacticsAssessment, opts: { maxTactics?: number; 
     L.push(`   대응: ${r.actions[0]}`);
   }
   if (!risks.length) L.push('- 특이 위험 낮음 — 계속 관찰');
+  if (victim && victim.searchOrder.length) {
+    L.push('');
+    L.push('■ 구조대 우선 검색 (피난심리 추정)');
+    L.push(`- 안에 남았을 기대 ${victim.stillInsideExpected.toFixed(1)}명 / 신고 ${victim.totalReported}명`);
+    for (const s of victim.searchOrder.slice(0, 3)) L.push(`${s.rank}. ${s.text.replace(/\s*\(SOP[^)]*\)/g, '')}`);
+  }
   L.push('');
   L.push('※ AI 보조 판단(SOP 근거). 최종 결정은 현장지휘관.');
   return L.join('\n');
