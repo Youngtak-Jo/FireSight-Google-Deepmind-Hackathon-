@@ -3,6 +3,7 @@ export type Perspective = 'dispatcher' | 'caller' | 'responder';
 import type { StagingSite, PlacementAssessment, HydrantState } from './vehicle-placement.ts';
 import type { TacticsAssessment, TacticsObservations } from './fire-tactics.ts';
 import type { VideoFeed, CommandAlert } from './scene-video.ts';
+import type { ClipReview } from './clip-review.ts';
 
 export type ProvenanceType =
   | 'observation'
@@ -380,6 +381,8 @@ export interface IncidentState {
   videoFeeds?: VideoFeed[];
   /** 영상 AI 판단에서 나온 재지휘 경보와 무전 전달·복창 기록 */
   commandAlerts?: CommandAlert[];
+  /** 고프로 기록 영상 판독 (활동 후 업로드 → 교대 진입조 브리핑) */
+  clipReviews?: ClipReview[];
   callState: {
     active: boolean;
     muted: boolean;

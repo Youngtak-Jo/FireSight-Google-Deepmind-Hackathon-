@@ -1,5 +1,5 @@
 /**
- * 현장 영상 관제 — 웨어러블캠·현장영상 담당 영상을 AI가 판단하고,
+ * 현장 영상 관제 — 현장영상 담당 휴대폰 실시간 영상과, 활동 후 올린 고프로 기록 영상을 AI가 판단하고,
  * 지휘관·관제 담당자가 무전으로 바로 재지휘할 수 있도록 경보와 무전 문구를 만든다.
  *
  * 진압·구조대원은 활동 중 기기를 볼 수 없으므로(공기호흡기·장갑·연기),
@@ -14,10 +14,11 @@ import { SIGN_LABELS, type SignId } from './fire-tactics.ts';
 
 export type FeedRole = 'suppression_cam' | 'rescue_cam' | 'scene_video';
 
+/** 현장영상 담당은 휴대폰으로 실시간 송출, 진압·구조대 고프로는 기록용(활동 후 업로드) */
 export const FEED_ROLE_LABEL: Record<FeedRole, string> = {
-  suppression_cam: '진압대 웨어러블캠',
-  rescue_cam: '구조대 웨어러블캠',
-  scene_video: '현장영상 담당',
+  suppression_cam: '진압대 고프로 (기록)',
+  rescue_cam: '구조대 고프로 (기록)',
+  scene_video: '현장영상 담당 (휴대폰)',
 };
 
 export type Hazard = 'collapse' | 'structural_damage' | 'electric' | 'gas_cylinder' | 'hazmat';
@@ -50,8 +51,10 @@ export interface FrameAnalysis {
 
 export interface VideoFeed {
   id: string;
-  /** 호출명 (무전 호출 부호) — 예: 삼성펌프 */
+  /** 촬영자 호출명 — 예: 영상담당, 삼성펌프 */
   unit: string;
+  /** 이 영상이 비추는 진입대 (경보를 무전으로 받을 단위) — 예: 삼성펌프 */
+  targetUnit?: string;
   role: FeedRole;
   member?: string;
   floor?: number;
@@ -75,7 +78,8 @@ export type AlertKind =
   | 'zero_visibility'
   | 'electric'
   | 'gas'
-  | 'exterior_fire';
+  | 'exterior_fire'
+  | 'entry_briefing';
 export type AlertStatus = 'new' | 'relayed' | 'confirmed' | 'dismissed';
 
 export interface CommandAlert {
@@ -164,7 +168,7 @@ export function normalizeAnalysis(raw: unknown, at: string, source: FrameAnalysi
 /** Gemini에게 줄 지시문 */
 export function analysisPrompt(feed: Pick<VideoFeed, 'unit' | 'role' | 'locationLabel'>): string {
   return [
-    `소방 ${FEED_ROLE_LABEL[feed.role]} 영상의 한 장면이다. 호출명 ${feed.unit}, 위치 ${feed.locationLabel || '미상'}.`,
+    `소방 ${FEED_ROLE_LABEL[feed.role]} 영상의 한 장면이다. 촬영 ${feed.unit}, 위치 ${feed.locationLabel || '미상'}.`,
     '보이는 것만 객관적으로 판단하라. 보이지 않는 것은 추측하지 말고, 확신이 낮으면 confidence를 낮춰라.',
     'summary: 지휘관이 무전 전에 읽을 한국어 한 문장 (예: "식당 홀 안쪽 검은 연기 천장에서 허리 높이까지 하강, 주방 쪽 화염").',
     'smokeDensity 0~1, smokeColor, smokeLayerLow(연기층이 허리 아래로 내려옴), flamesVisible, flameLocation(한국어 짧게).',
@@ -303,6 +307,11 @@ export function rulesFor(feed: VideoFeed, a: FrameAnalysis): Rule[] {
   return out;
 }
 
+/** 경보를 받을 단위: 영상이 비추는 진입대, 없으면 촬영자 */
+export function recipientOf(feed: Pick<VideoFeed, 'unit' | 'targetUnit'>): string {
+  return feed.targetUnit?.trim() || feed.unit;
+}
+
 /** 무전 문구 — 표준 일상어로 간명하게 (SOP 103 2.19) */
 export function radioScript(unit: string, rule: Pick<Rule, 'kind' | 'observed' | 'command'>, from = '현장지휘대'): string {
   if (rule.kind === 'evacuate') {
@@ -339,19 +348,20 @@ export function mergeAlerts(
       }
       continue;
     }
+    const unit = recipientOf(feed);
     const alert: CommandAlert = {
       id: makeId(),
       kind: rule.kind,
       priority: rule.priority,
       feedId: feed.id,
-      unit: feed.unit,
+      unit,
       location: feed.locationLabel,
       createdAt: new Date(now).toISOString(),
       lastSeenAt: new Date(now).toISOString(),
       title: rule.title,
       observed: rule.observed,
       command: rule.command,
-      radio: radioScript(feed.unit, rule),
+      radio: radioScript(unit, rule),
       basis: rule.basis,
       status: 'new',
       frameAt: a.at,

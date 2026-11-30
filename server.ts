@@ -70,9 +70,34 @@ import {
   type FrameAnalysis,
   type VideoFeed,
 } from './src/lib/scene-video.ts';
-import { DEMO_VIDEO_FEEDS, DEMO_VIDEO_SCRIPT, demoFrameSvg } from './src/lib/scene-video-demo.ts';
+import { DEMO_CLIP, DEMO_VIDEO_FEEDS, DEMO_VIDEO_SCRIPT, demoFrameSvg } from './src/lib/scene-video-demo.ts';
+import { briefingAlertFields, summarizeClip, CLIP_MAX_FRAMES, mmss, type ClipReview } from './src/lib/clip-review.ts';
+import { execFileSync } from 'node:child_process';
+import https from 'node:https';
+import os from 'node:os';
 
 const PORT = Number(process.env.PORT) || 3000;
+/** 휴대폰 카메라는 https에서만 켜진다 — 같은 와이파이용 자체 서명 인증서로 https도 연다 (HTTPS_PORT=off 로 끔) */
+const HTTPS_PORT = process.env.HTTPS_PORT === 'off' ? null : Number(process.env.HTTPS_PORT) || 3443;
+let httpsPortInUse: number | null = null;
+
+function loadOrCreateTls(dir: string): { key: Buffer; cert: Buffer } | null {
+  const keyPath = path.join(dir, 'tls', 'key.pem');
+  const certPath = path.join(dir, 'tls', 'cert.pem');
+  try {
+    if (!fs.existsSync(keyPath) || !fs.existsSync(certPath)) {
+      fs.mkdirSync(path.dirname(keyPath), { recursive: true });
+      execFileSync(
+        'openssl',
+        ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', keyPath, '-out', certPath, '-days', '825', '-subj', '/CN=FireSight local'],
+        { stdio: 'ignore' }
+      );
+    }
+    return { key: fs.readFileSync(keyPath), cert: fs.readFileSync(certPath) };
+  } catch {
+    return null;
+  }
+}
 const DATA_DIR = path.resolve(process.cwd(), '.data');
 const STATE_FILE = path.join(DATA_DIR, 'incident-state.json');
 
@@ -198,6 +223,7 @@ const lastAnalysisAt = new Map<string, number>();
 const ANALYSIS_MIN_INTERVAL_MS = 5000;
 const FRAME_ROLES: FeedRole[] = ['suppression_cam', 'rescue_cam', 'scene_video'];
 let videoDemoTimers: NodeJS.Timeout[] = [];
+let clipDemoTimers: NodeJS.Timeout[] = [];
 
 function upsertFeed(feed: VideoFeed) {
   const feeds = incidentState.videoFeeds ?? [];
@@ -229,45 +255,138 @@ function applyFrameAnalysis(feedId: string, analysis: FrameAnalysis) {
   broadcastStateUpdate('video_analysis');
 }
 
-async function analyzeFrame(feedId: string, mime: string, buf: Buffer) {
+const FRAME_SCHEMA = {
+  type: Type.OBJECT,
+  properties: {
+    summary: { type: Type.STRING },
+    smokeDensity: { type: Type.NUMBER },
+    smokeColor: { type: Type.STRING, enum: ['none', 'white', 'gray', 'black', 'yellow'] },
+    smokeLayerLow: { type: Type.BOOLEAN },
+    flamesVisible: { type: Type.BOOLEAN },
+    flameLocation: { type: Type.STRING },
+    signs: { type: Type.ARRAY, items: { type: Type.STRING, enum: Object.keys(SIGN_LABELS) } },
+    victimsVisible: { type: Type.INTEGER },
+    victimNote: { type: Type.STRING },
+    hazards: { type: Type.ARRAY, items: { type: Type.STRING, enum: ['collapse', 'structural_damage', 'electric', 'gas_cylinder', 'hazmat'] } },
+    visibility: { type: Type.STRING, enum: ['good', 'reduced', 'zero'] },
+    confidence: { type: Type.NUMBER },
+  },
+  required: ['summary', 'smokeDensity', 'smokeColor', 'flamesVisible', 'signs', 'victimsVisible', 'hazards', 'visibility', 'confidence'],
+};
+
+/** 한 장면을 Gemini로 판단 (키가 없거나 실패하면 null) */
+async function geminiFrameAnalysis(mime: string, buf: Buffer, prompt: string): Promise<FrameAnalysis | null> {
   const ai = getGeminiClient();
-  const feed = (incidentState.videoFeeds ?? []).find((f) => f.id === feedId);
-  if (!ai || !feed) return;
-  analysisBusy.add(feedId);
-  lastAnalysisAt.set(feedId, Date.now());
+  if (!ai) return null;
   const at = new Date().toISOString();
   try {
     const resp = await ai.models.generateContent({
       model: 'gemini-4-argon',
-      contents: { parts: [{ inlineData: { mimeType: mime, data: buf.toString('base64') } }, { text: analysisPrompt(feed) }] },
-      config: {
-        responseMimeType: 'application/json',
-        responseSchema: {
-          type: Type.OBJECT,
-          properties: {
-            summary: { type: Type.STRING },
-            smokeDensity: { type: Type.NUMBER },
-            smokeColor: { type: Type.STRING, enum: ['none', 'white', 'gray', 'black', 'yellow'] },
-            smokeLayerLow: { type: Type.BOOLEAN },
-            flamesVisible: { type: Type.BOOLEAN },
-            flameLocation: { type: Type.STRING },
-            signs: { type: Type.ARRAY, items: { type: Type.STRING, enum: Object.keys(SIGN_LABELS) } },
-            victimsVisible: { type: Type.INTEGER },
-            victimNote: { type: Type.STRING },
-            hazards: { type: Type.ARRAY, items: { type: Type.STRING, enum: ['collapse', 'structural_damage', 'electric', 'gas_cylinder', 'hazmat'] } },
-            visibility: { type: Type.STRING, enum: ['good', 'reduced', 'zero'] },
-            confidence: { type: Type.NUMBER },
-          },
-          required: ['summary', 'smokeDensity', 'smokeColor', 'flamesVisible', 'signs', 'victimsVisible', 'hazards', 'visibility', 'confidence'],
-        },
-      },
+      contents: { parts: [{ inlineData: { mimeType: mime, data: buf.toString('base64') } }, { text: prompt }] },
+      config: { responseMimeType: 'application/json', responseSchema: FRAME_SCHEMA },
     });
-    if (resp.text) applyFrameAnalysis(feedId, normalizeAnalysis(JSON.parse(resp.text), at, 'gemini'));
+    return resp.text ? normalizeAnalysis(JSON.parse(resp.text), at, 'gemini') : null;
   } catch (err) {
     console.warn('[영상 분석] 실패:', err instanceof Error ? err.message : err);
+    return null;
+  }
+}
+
+async function analyzeFrame(feedId: string, mime: string, buf: Buffer) {
+  const feed = (incidentState.videoFeeds ?? []).find((f) => f.id === feedId);
+  if (!feed || !getGeminiClient()) return;
+  analysisBusy.add(feedId);
+  lastAnalysisAt.set(feedId, Date.now());
+  try {
+    const a = await geminiFrameAnalysis(mime, buf, analysisPrompt(feed));
+    if (a) applyFrameAnalysis(feedId, a);
   } finally {
     analysisBusy.delete(feedId);
   }
+}
+
+/* ── 고프로 기록 영상 판독 ── */
+const clipFrames = new Map<string, Map<number, { buf: Buffer; mime: string }>>();
+const clipPending = new Map<string, number>();
+let clipActive = 0;
+const clipQueue: Array<() => Promise<void>> = [];
+const CLIP_CONCURRENCY = 2;
+
+function runClipQueue() {
+  while (clipActive < CLIP_CONCURRENCY && clipQueue.length) {
+    const job = clipQueue.shift()!;
+    clipActive += 1;
+    void job().finally(() => {
+      clipActive -= 1;
+      runClipQueue();
+    });
+  }
+}
+
+function upsertClip(clip: ClipReview) {
+  const list = incidentState.clipReviews ?? [];
+  const i = list.findIndex((c) => c.id === clip.id);
+  incidentState.clipReviews = i >= 0 ? list.map((c, k) => (k === i ? clip : c)) : [...list, clip].slice(-30);
+}
+
+function getClip(id: string) {
+  return (incidentState.clipReviews ?? []).find((c) => c.id === id);
+}
+
+/** 모든 장면을 받고 판독이 끝났으면 브리핑을 만들고 지휘 경보로 올린다 */
+function maybeFinalizeClip(id: string) {
+  const clip = getClip(id);
+  if (!clip || clip.status === 'done' || clip.status === 'failed') return;
+  if (clip.receivedFrames < clip.expectedFrames || (clipPending.get(id) ?? 0) > 0) return;
+  if (clip.frames.length === 0) {
+    upsertClip({ ...clip, status: 'failed', error: 'AI가 판독한 장면이 없습니다 (영상 형식·AI 키 확인).' });
+    incidentState.revision += 1;
+    broadcastStateUpdate('clip_failed');
+    return;
+  }
+  const briefing = summarizeClip(clip);
+  const done: ClipReview = { ...clip, status: 'done', briefing };
+  upsertClip(done);
+  const f = briefingAlertFields(done, briefing);
+  const top = briefing.findings.find((x) => x.kind !== 'visibility') ?? briefing.findings[0];
+  const nowIso = new Date().toISOString();
+  const alert: CommandAlert = {
+    id: `al-clip-${id}`,
+    kind: f.kind,
+    priority: f.priority,
+    feedId: id,
+    unit: f.unit,
+    location: f.location,
+    createdAt: nowIso,
+    lastSeenAt: nowIso,
+    title: f.title,
+    observed: f.observed,
+    command: f.command,
+    radio: f.radio,
+    basis: f.basis,
+    status: 'new',
+    frameAt: top ? String(top.t) : undefined,
+    demo: clip.demo,
+  };
+  incidentState.commandAlerts = [...(incidentState.commandAlerts ?? []).filter((a) => a.id !== alert.id), alert];
+  const evt: TimelineEvent = {
+    id: `${TACTICS_EVENT_PREFIX}clip-${id}`,
+    type: 'team_message',
+    speaker: `고프로 판독 · ${clip.unit}`,
+    speakerRole: 'responder',
+    text: `🎞 ${briefing.summary}${clip.demo ? ' [시연]' : ''}`,
+    createdAt: nowIso,
+    buildingRevision: incidentState.buildingRevision,
+  };
+  incidentState.timeline = upsertTimelineEvent(incidentState.timeline, evt).timeline;
+  incidentState.revision += 1;
+  broadcastStateUpdate('clip_done');
+}
+
+function addClipFrameAnalysis(id: string, t: number, a: FrameAnalysis) {
+  const clip = getClip(id);
+  if (!clip) return;
+  upsertClip({ ...clip, frames: [...clip.frames.filter((f) => f.t !== t), { t, analysis: a }].sort((x, y) => x.t - y.t) });
 }
 
 function stopVideoDemo() {
@@ -2594,7 +2713,7 @@ Keep it crisp, scannable, and grounded.`,
   });
 
   app.post('/api/feeds/register', (req, res) => {
-    const { feedId, unit, role, member, floor, locationLabel } = req.body || {};
+    const { feedId, unit, role, member, floor, locationLabel, targetUnit } = req.body || {};
     if (typeof unit !== 'string' || !unit.trim()) {
       res.status(400).json({ error: '호출명(예: 삼성펌프)을 입력해 주세요.' });
       return;
@@ -2606,6 +2725,7 @@ Keep it crisp, scannable, and grounded.`,
       unit: unit.trim().slice(0, 30),
       role: r,
       member: typeof member === 'string' ? member.trim().slice(0, 30) || undefined : existing?.member,
+      targetUnit: typeof targetUnit === 'string' ? targetUnit.trim().slice(0, 30) || undefined : existing?.targetUnit,
       floor: typeof floor === 'number' && Number.isFinite(floor) ? floor : existing?.floor,
       locationLabel: typeof locationLabel === 'string' && locationLabel.trim() ? locationLabel.trim().slice(0, 60) : existing?.locationLabel ?? '위치 미상',
       registeredAt: existing?.registeredAt ?? new Date().toISOString(),
@@ -2653,6 +2773,13 @@ Keep it crisp, scannable, and grounded.`,
 
   app.get('/api/feeds/:id/frame', (req, res) => {
     const feed = (incidentState.videoFeeds ?? []).find((f) => f.id === req.params.id);
+    const clip = feed ? undefined : getClip(req.params.id);
+    if (clip) {
+      const t = Number(req.query.t);
+      const pick = Number.isFinite(t) ? t : clip.frames[0]?.t;
+      res.redirect(`/api/clips/${clip.id}/frame/${pick ?? 0}`);
+      return;
+    }
     if (!feed) {
       res.status(404).end();
       return;
@@ -2668,6 +2795,161 @@ Keep it crisp, scannable, and grounded.`,
       return;
     }
     res.status(204).end();
+  });
+
+  // ── 고프로 기록 영상 판독 (브라우저가 장면을 뽑아 올리면 서버가 판단) ──
+  app.post('/api/clips', (req, res) => {
+    if (!getGeminiClient()) {
+      res.status(400).json({ error: '서버에 AI(Gemini) 키가 없어 고프로 영상을 판독할 수 없습니다.' });
+      return;
+    }
+    const { unit, role, member, entryLabel, durationSec, expectedFrames, fileName } = req.body || {};
+    if (typeof unit !== 'string' || !unit.trim()) {
+      res.status(400).json({ error: '고프로를 착용한 대원의 호출명을 입력해 주세요.' });
+      return;
+    }
+    const exp = Math.max(1, Math.min(CLIP_MAX_FRAMES, Math.round(Number(expectedFrames) || 0)));
+    const u = unit.trim().slice(0, 30);
+    const clip: ClipReview = {
+      id: `clip-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+      unit: u,
+      role: role === 'rescue_cam' ? 'rescue_cam' : 'suppression_cam',
+      member: typeof member === 'string' ? member.trim().slice(0, 30) || undefined : undefined,
+      entryLabel: typeof entryLabel === 'string' && entryLabel.trim() ? entryLabel.trim().slice(0, 60) : '진입 구역 미상',
+      entryNo: (incidentState.clipReviews ?? []).filter((c) => c.unit === u).length + 1,
+      fileName: typeof fileName === 'string' ? fileName.slice(0, 80) : undefined,
+      durationSec: Math.max(0, Number(durationSec) || 0),
+      expectedFrames: exp,
+      receivedFrames: 0,
+      frames: [],
+      status: 'uploading',
+      createdAt: new Date().toISOString(),
+    };
+    upsertClip(clip);
+    clipFrames.set(clip.id, new Map());
+    incidentState.revision += 1;
+    broadcastStateUpdate('clip_created');
+    res.json({ ok: true, clip });
+  });
+
+  app.post('/api/clips/:id/frame', (req, res) => {
+    const clip = getClip(req.params.id);
+    if (!clip || clip.status === 'done' || clip.status === 'failed') {
+      res.status(404).json({ error: '판독 중인 영상이 아닙니다.' });
+      return;
+    }
+    const t = Number(req.body?.t);
+    const url: unknown = req.body?.imageDataUrl;
+    const m = typeof url === 'string' ? url.match(/^data:(image\/(?:jpeg|png|webp));base64,(.+)$/) : null;
+    if (!m || !Number.isFinite(t) || t < 0) {
+      res.status(400).json({ error: '장면 이미지와 시각이 필요합니다.' });
+      return;
+    }
+    const buf = Buffer.from(m[2], 'base64');
+    if (buf.length > 3 * 1024 * 1024) {
+      res.status(413).json({ error: '장면이 너무 큽니다 (3MB 이하).' });
+      return;
+    }
+    clipFrames.get(clip.id)?.set(t, { buf, mime: m[1] });
+    upsertClip({ ...clip, receivedFrames: clip.receivedFrames + 1, status: 'analyzing' });
+    clipPending.set(clip.id, (clipPending.get(clip.id) ?? 0) + 1);
+    const prompt = analysisPrompt({ unit: clip.unit, role: clip.role, locationLabel: clip.entryLabel }) + `\n고프로 기록 영상 ${mmss(t)} 시점 장면이다.`;
+    clipQueue.push(async () => {
+      try {
+        const a = await geminiFrameAnalysis(m[1], buf, prompt);
+        if (a) addClipFrameAnalysis(clip.id, t, a);
+      } finally {
+        clipPending.set(clip.id, (clipPending.get(clip.id) ?? 1) - 1);
+        maybeFinalizeClip(clip.id);
+        incidentState.revision += 1;
+        broadcastStateUpdate('clip_progress');
+      }
+    });
+    runClipQueue();
+    res.json({ ok: true });
+  });
+
+  // 일부 장면을 뽑지 못했어도 받은 것까지로 판독을 마무리
+  app.post('/api/clips/:id/finish', (req, res) => {
+    const clip = getClip(req.params.id);
+    if (!clip) {
+      res.status(404).json({ error: '영상을 찾을 수 없습니다.' });
+      return;
+    }
+    upsertClip({ ...clip, expectedFrames: clip.receivedFrames, status: clip.status === 'uploading' ? 'analyzing' : clip.status });
+    maybeFinalizeClip(clip.id);
+    res.json({ ok: true });
+  });
+
+  app.get('/api/clips/:id/frame/:t', (req, res) => {
+    const clip = getClip(req.params.id);
+    const t = Number(req.params.t);
+    res.setHeader('Cache-Control', 'no-store');
+    const stored = clipFrames.get(req.params.id)?.get(t);
+    if (stored) {
+      res.type(stored.mime).send(stored.buf);
+      return;
+    }
+    if (clip?.demo) {
+      const f = clip.frames.find((x) => x.t === t);
+      res.type('image/svg+xml').send(
+        demoFrameSvg({ unit: clip.unit, role: clip.role, locationLabel: clip.entryLabel, analysis: f?.analysis }, `고프로 ${mmss(t)}`)
+      );
+      return;
+    }
+    res.status(404).end();
+  });
+
+  app.post('/api/clips/demo', (_req, res) => {
+    if (!incidentState.building) {
+      res.status(400).json({ error: '사건이 없습니다. 코엑스 데모를 먼저 시작해 주세요.' });
+      return;
+    }
+    const id = `clip-demo-${Date.now().toString(36)}`;
+    const clip: ClipReview = {
+      id,
+      unit: DEMO_CLIP.unit,
+      role: DEMO_CLIP.role,
+      member: DEMO_CLIP.member,
+      entryLabel: DEMO_CLIP.entryLabel,
+      entryNo: (incidentState.clipReviews ?? []).filter((c) => c.unit === DEMO_CLIP.unit).length + 1,
+      fileName: DEMO_CLIP.fileName,
+      durationSec: DEMO_CLIP.durationSec,
+      expectedFrames: DEMO_CLIP.frames.length,
+      receivedFrames: 0,
+      frames: [],
+      status: 'uploading',
+      createdAt: new Date().toISOString(),
+      demo: true,
+    };
+    upsertClip(clip);
+    incidentState.revision += 1;
+    broadcastStateUpdate('clip_created');
+    const incidentId = incidentState.id;
+    DEMO_CLIP.frames.forEach((fr, i) => {
+      clipDemoTimers.push(
+        setTimeout(() => {
+          if (incidentState.id !== incidentId) return;
+          const c = getClip(id);
+          if (!c) return;
+          upsertClip({ ...c, receivedFrames: c.receivedFrames + 1, status: 'analyzing' });
+          addClipFrameAnalysis(id, fr.t, normalizeAnalysis({ confidence: 0.8, ...fr.analysis }, new Date().toISOString(), 'demo'));
+          maybeFinalizeClip(id);
+          incidentState.revision += 1;
+          broadcastStateUpdate('clip_progress');
+        }, 800 * (i + 1))
+      );
+    });
+    res.json({ ok: true, clip });
+  });
+
+  // 휴대폰에서 열 주소 (같은 와이파이의 이 컴퓨터 주소)
+  app.get('/api/server-info', (_req, res) => {
+    const ips = Object.values(os.networkInterfaces())
+      .flat()
+      .filter((n): n is os.NetworkInterfaceInfo => !!n && n.family === 'IPv4' && !n.internal)
+      .map((n) => n.address);
+    res.json({ ips, httpPort: PORT, httpsPort: httpsPortInUse });
   });
 
   app.post('/api/feeds/demo/start', (_req, res) => {
@@ -2703,7 +2985,10 @@ Keep it crisp, scannable, and grounded.`,
     if (action === 'relay') {
       if (typeof command === 'string' && command.trim() && command.trim() !== a.command) {
         next.command = command.trim().slice(0, 300);
-        next.radio = a.kind === 'evacuate' ? a.radio : `${a.unit}, ${a.unit}, 여기 현장지휘대. ${a.observed} 확인. ${next.command}. 복창 바람.`;
+        next.radio =
+          a.kind === 'evacuate' || a.kind === 'entry_briefing'
+            ? a.radio
+            : `${a.unit}, ${a.unit}, 여기 현장지휘대. ${a.observed} 확인. ${next.command}. 복창 바람.`;
       }
       next.status = 'relayed';
       next.relayedAt = nowIso;
@@ -2748,7 +3033,10 @@ Keep it crisp, scannable, and grounded.`,
 
   app.post('/api/incident/start-demo', (req, res) => {
     stopVideoDemo();
+    for (const t of clipDemoTimers) clearTimeout(t);
+    clipDemoTimers = [];
     latestFrames.clear();
+    clipFrames.clear();
     cancelActiveDemo();
     const runId = activeDemoRunId;
     const { scenario, scenarioId = 'bradbury_mockup', instant = false } = req.body || {};
@@ -3772,6 +4060,21 @@ Keep it crisp, scannable, and grounded.`,
   server.listen(PORT, '0.0.0.0', () => {
     console.log(`FireSight full-stack server running on http://0.0.0.0:${PORT}`);
   });
+
+  if (HTTPS_PORT) {
+    const tls = loadOrCreateTls(DATA_DIR);
+    if (tls) {
+      const secure = https.createServer(tls, app);
+      secure.on('upgrade', (req, socket, head) => server.emit('upgrade', req, socket, head));
+      secure.on('error', (err) => console.warn(`[https] 열지 못함: ${err.message}`));
+      secure.listen(HTTPS_PORT, '0.0.0.0', () => {
+        httpsPortInUse = HTTPS_PORT;
+        console.log(`[https] 휴대폰 카메라용 https://<이 컴퓨터 IP>:${HTTPS_PORT}/cam (자체 서명 인증서)`);
+      });
+    } else {
+      console.warn('[https] 인증서를 만들지 못해 https는 끕니다 (openssl 필요)');
+    }
+  }
 }
 
 startServer().catch((err) => {

@@ -1,5 +1,7 @@
 import * as React from 'react';
-import { Video, Radio, Check, X, Play, Link2, TriangleAlert, BookOpen, RotateCcw, Users, Eye, Flame } from 'lucide-react';
+import { Video, Radio, Check, X, Play, Link2, TriangleAlert, BookOpen, RotateCcw, Users, Eye, Flame, Film } from 'lucide-react';
+import { ClipUploader } from './ClipUploader';
+import { mmss, type ClipReview } from '../lib/clip-review';
 import type { IncidentState } from '../lib/incident-engine';
 import {
   FEED_ROLE_LABEL,
@@ -51,11 +53,13 @@ function AlertCard({ a, by, feed }: { a: CommandAlert; by: string; feed?: FeedVi
   const done = a.status === 'confirmed' || a.status === 'dismissed';
   const steps = evacuationSteps(a, now);
   const radio =
-    a.kind === 'evacuate' || cmd === a.command ? a.radio : `${a.unit}, ${a.unit}, 여기 현장지휘대. ${a.observed} 확인. ${cmd}. 복창 바람.`;
+    a.kind === 'evacuate' || a.kind === 'entry_briefing' || cmd === a.command
+      ? a.radio
+      : `${a.unit}, ${a.unit}, 여기 현장지휘대. ${a.observed} 확인. ${cmd}. 복창 바람.`;
   return (
     <div data-testid="video-alert" data-kind={a.kind} data-status={a.status} className={`rounded-sm border ${done ? 'border-zinc-800 bg-zinc-900/30 opacity-60' : st.box} p-2`}>
       <div className="flex items-start gap-2">
-        {feed && (
+        {(feed || a.kind === 'entry_briefing') && (
           <img
             src={`/api/feeds/${a.feedId}/frame?t=${encodeURIComponent(a.frameAt ?? '')}`}
             alt=""
@@ -83,7 +87,7 @@ function AlertCard({ a, by, feed }: { a: CommandAlert; by: string; feed?: FeedVi
           <div className="mt-1.5">
             <div className="flex items-center justify-between text-[10px] text-zinc-500">
               <span>권고 재지휘</span>
-              {a.status === 'new' && a.kind !== 'evacuate' && (
+              {a.status === 'new' && a.kind !== 'evacuate' && a.kind !== 'entry_briefing' && (
                 <button type="button" onClick={() => setEditing((v) => !v)} className="text-sky-300 hover:underline">
                   {editing ? '고치기 닫기' : '지시 고치기'}
                 </button>
@@ -209,7 +213,10 @@ function FeedCard({ f, tick }: { f: FeedView; tick: number }) {
           <span className="text-[12px] font-semibold text-zinc-100">{f.unit}</span>
           <span className="text-[9.5px] text-zinc-500">{FEED_ROLE_LABEL[f.role]}{f.member ? ` · ${f.member}` : ''}</span>
         </div>
-        <div className="text-[10px] text-zinc-400">{f.locationLabel}</div>
+        <div className="text-[10px] text-zinc-400">
+          {f.locationLabel}
+          {f.targetUnit && <span className="text-amber-300"> · 대상 진입대 {f.targetUnit}</span>}
+        </div>
         {a ? (
           <>
             <div className="mt-0.5 text-[11px] leading-snug text-zinc-200">{a.summary}</div>
@@ -247,12 +254,70 @@ function FeedCard({ f, tick }: { f: FeedView; tick: number }) {
   );
 }
 
+function ClipCard({ c }: { c: ClipReview }) {
+  const pct = c.expectedFrames ? Math.round((c.frames.length / c.expectedFrames) * 100) : 0;
+  return (
+    <div data-testid="clip-review" data-status={c.status} className="rounded-sm border border-zinc-800 bg-zinc-900/60 p-2">
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-[12px] font-semibold text-zinc-100">
+          <Film className="mr-1 inline h-3.5 w-3.5 text-violet-300" />
+          {c.unit} {c.entryNo}차 진입 고프로{c.member ? ` · ${c.member}` : ''}
+        </span>
+        <span className="text-[10px] text-zinc-500">
+          {c.demo ? '시연 · ' : ''}
+          {mmss(c.durationSec)} 영상
+        </span>
+      </div>
+      <div className="text-[10px] text-zinc-400">{c.entryLabel}{c.fileName ? ` · ${c.fileName}` : ''}</div>
+      {c.status !== 'done' && c.status !== 'failed' && (
+        <div className="mt-1">
+          <div className="h-1.5 overflow-hidden rounded-full bg-zinc-800">
+            <div className="h-full bg-violet-400 transition-all" style={{ width: `${pct}%` }} />
+          </div>
+          <div className="mt-0.5 text-[10px] text-zinc-400">
+            AI 판독 중 {c.frames.length}/{c.expectedFrames}장면 (받은 장면 {c.receivedFrames})
+          </div>
+        </div>
+      )}
+      {c.status === 'failed' && <div className="mt-1 text-[10.5px] text-red-300">{c.error}</div>}
+      {c.briefing && (
+        <div className="mt-1.5 space-y-1">
+          {c.briefing.findings.length === 0 && <div className="text-[10.5px] text-zinc-400">특이 위험 없음</div>}
+          {c.briefing.findings.map((f, i) => (
+            <div key={i} className="flex items-center gap-2">
+              <img src={`/api/clips/${c.id}/frame/${f.t}`} alt="" className="h-9 w-16 shrink-0 rounded-xs border border-zinc-800 object-cover" />
+              <span className="font-mono text-[10.5px] text-violet-200">{mmss(f.t)}</span>
+              <span
+                className={`text-[11px] ${
+                  f.kind === 'sign' || f.kind === 'hazard' ? 'text-red-200' : f.kind === 'victim' ? 'text-sky-200' : f.kind === 'fire' ? 'text-orange-200' : 'text-zinc-300'
+                }`}
+              >
+                {f.text}
+              </span>
+            </div>
+          ))}
+          <div className="text-[10px] text-zinc-500">→ 교대 진입조 브리핑이 왼쪽 재지휘 경보에 올라갔습니다</div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function VideoCommandWorkspace({ incident, by }: { incident: IncidentState; by: string }) {
   const [feeds, setFeeds] = React.useState<FeedView[]>([]);
   const [aiEnabled, setAiEnabled] = React.useState<boolean | null>(null);
   const [tick, setTick] = React.useState(0);
   const [showLink, setShowLink] = React.useState(false);
   const [showDone, setShowDone] = React.useState(false);
+  const [showUpload, setShowUpload] = React.useState(false);
+  const [info, setInfo] = React.useState<{ ips: string[]; httpPort: number; httpsPort: number | null } | null>(null);
+  React.useEffect(() => {
+    if (!showLink) return;
+    fetch('/api/server-info')
+      .then((r) => r.json())
+      .then(setInfo)
+      .catch(() => setInfo(null));
+  }, [showLink]);
 
   React.useEffect(() => {
     let alive = true;
@@ -281,8 +346,12 @@ export function VideoCommandWorkspace({ incident, by }: { incident: IncidentStat
   const log = alerts
     .filter((a) => a.relayedAt)
     .sort((x, y) => Date.parse(y.relayedAt!) - Date.parse(x.relayedAt!));
-  const camUrl = `${window.location.origin}/cam`;
+  const clips = [...(incident.clipReviews ?? [])].reverse();
+  const camUrls = info?.ips.length
+    ? info.ips.map((ip) => (info.httpsPort ? `https://${ip}:${info.httpsPort}/cam` : `http://${ip}:${info.httpPort}/cam`))
+    : [`${window.location.origin}/cam`];
   const startDemo = () => fetch('/api/feeds/demo/start', { method: 'POST' }).catch(() => undefined);
+  const startClipDemo = () => fetch('/api/clips/demo', { method: 'POST' }).catch(() => undefined);
 
   return (
     <div data-testid="video-workspace" className="flex h-full flex-col overflow-hidden bg-zinc-950 text-zinc-200">
@@ -296,7 +365,7 @@ export function VideoCommandWorkspace({ incident, by }: { incident: IncidentStat
             </span>
           </div>
           <div className="mt-0.5 text-[10.5px] text-zinc-500">
-            웨어러블캠·현장영상을 AI가 판단 → 지휘관·관제 담당이 무전으로 재지휘 → 복창 확인 (SOP 103 2.1·2.14)
+            현장영상 담당 휴대폰(실시간)·고프로(활동 후 판독)를 AI가 판단 → 지휘관·관제 담당이 무전으로 재지휘 → 복창 확인 (SOP 103 2.1·2.14)
             {aiEnabled === false && <span className="ml-1 text-amber-300">· AI 분석 꺼짐 (Gemini 키 없음)</span>}
           </div>
         </div>
@@ -307,7 +376,15 @@ export function VideoCommandWorkspace({ incident, by }: { incident: IncidentStat
             onClick={startDemo}
             className="inline-flex items-center gap-1 rounded-sm border border-zinc-700 bg-zinc-900 px-2 py-1 text-[11px] text-zinc-100 hover:bg-zinc-800"
           >
-            <Play className="h-3.5 w-3.5" /> 영상 관제 시연
+            <Play className="h-3.5 w-3.5" /> 실시간 영상 시연
+          </button>
+          <button
+            type="button"
+            data-testid="clip-demo-start"
+            onClick={startClipDemo}
+            className="inline-flex items-center gap-1 rounded-sm border border-zinc-700 bg-zinc-900 px-2 py-1 text-[11px] text-zinc-100 hover:bg-zinc-800"
+          >
+            <Film className="h-3.5 w-3.5" /> 고프로 판독 시연
           </button>
           <button
             type="button"
@@ -319,10 +396,17 @@ export function VideoCommandWorkspace({ incident, by }: { incident: IncidentStat
         </div>
       </div>
       {showLink && (
-        <div className="border-b border-zinc-800 bg-zinc-900 px-3 py-2 text-[11px] text-zinc-300">
-          웨어러블캠과 연결된 휴대폰이나 현장영상 담당 휴대폰에서 <b className="font-mono text-sky-300">{camUrl}</b> 을 열면 됩니다.
+        <div data-testid="cam-link" className="border-b border-zinc-800 bg-zinc-900 px-3 py-2 text-[11px] text-zinc-300">
+          현장영상 담당 휴대폰에서 (이 컴퓨터와 같은 와이파이·핫스팟) 아래 주소를 여세요:
+          {camUrls.map((u) => (
+            <b key={u} className="ml-1 font-mono text-sky-300">
+              {u}
+            </b>
+          ))}
           <span className="block text-[10px] text-zinc-500">
-            휴대폰 실시간 카메라는 https 주소에서만 켜집니다. 지금 같은 http 주소에서는 '사진 찍어 보내기'나 '영상 파일로 시험'을 쓰세요.
+            {info?.httpsPort
+              ? "처음 열면 '안전하지 않음' 경고가 뜹니다 — 이 컴퓨터가 직접 만든 인증서라서 그렇습니다. '고급 → 계속'을 누르면 카메라를 쓸 수 있습니다."
+              : 'https가 꺼져 있어 휴대폰 실시간 카메라는 켜지지 않습니다. 사진 찍어 보내기는 됩니다.'}
           </span>
         </div>
       )}
@@ -391,7 +475,7 @@ export function VideoCommandWorkspace({ incident, by }: { incident: IncidentStat
           </h3>
           {feeds.length === 0 ? (
             <div className="rounded-sm border border-zinc-800 p-3 text-[11px] leading-relaxed text-zinc-500">
-              연결된 영상이 없습니다. '카메라 연결'로 웨어러블캠·현장영상 휴대폰을 연결하거나, '영상 관제 시연'을 눌러 보세요.
+              연결된 영상이 없습니다. '카메라 연결'로 현장영상 담당 휴대폰을 연결하거나 '실시간 영상 시연'을 눌러 보세요.
             </div>
           ) : (
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
@@ -400,6 +484,30 @@ export function VideoCommandWorkspace({ incident, by }: { incident: IncidentStat
               ))}
             </div>
           )}
+
+          <h3 className="mb-1.5 mt-3 flex items-center justify-between gap-1.5 text-[12px] font-semibold text-violet-300">
+            <span className="flex items-center gap-1.5">
+              <Film className="h-3.5 w-3.5" /> 고프로 기록 판독 <span className="font-normal text-zinc-500">(대원이 나온 뒤 → 교대 진입조 브리핑)</span>
+            </span>
+            <button type="button" onClick={() => setShowUpload((v) => !v)} className="text-[10.5px] font-normal text-sky-300 hover:underline">
+              {showUpload ? '닫기' : '영상 올리기'}
+            </button>
+          </h3>
+          {showUpload && (
+            <div className="mb-2 rounded-sm border border-zinc-800 bg-zinc-900/40 p-2">
+              <ClipUploader compact />
+            </div>
+          )}
+          <div className="space-y-1.5">
+            {clips.length === 0 && !showUpload && (
+              <div className="rounded-sm border border-zinc-800 p-3 text-[11px] text-zinc-500">
+                아직 판독한 고프로 영상이 없습니다. 공기호흡기 교대 때 고프로 영상을 올리면 내부 상황을 시간순으로 정리해 다음 진입조 브리핑을 만듭니다.
+              </div>
+            )}
+            {clips.map((c) => (
+              <ClipCard key={c.id} c={c} />
+            ))}
+          </div>
         </section>
       </div>
     </div>
