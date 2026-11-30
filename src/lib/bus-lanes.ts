@@ -16,6 +16,8 @@ export interface BusLane {
   type: BusLaneType;
   name?: string;
   hours?: string;
+  /** 원본 속성 (코드 해석용) */
+  attrs?: Record<string, string>;
   /** [경도, 위도] */
   points: Array<[number, number]>;
 }
@@ -131,7 +133,15 @@ export function projectorFromPrj(prj: string | null): (x: number, y: number) => 
 // ---------------------------------------------------------------------------
 // 종류 판별: 속성 중 '중앙'·'가로변' 글자가 든 값으로
 
+/** 코드로 종류를 정하는 규칙 — 실제 자료로 확인한 뒤 채운다 (예: { field: 'A058_KND_C', central: ['017'], curb: ['005'] }) */
+export const BUS_LANE_CODE_RULE: { field: string; central: string[]; curb: string[] } | null = null;
+
 export function laneTypeOf(row: Record<string, string>): BusLaneType {
+  const rule = BUS_LANE_CODE_RULE as { field: string; central: string[]; curb: string[] } | null;
+  if (rule && row[rule.field] != null) {
+    if (rule.central.includes(row[rule.field])) return '중앙';
+    if (rule.curb.includes(row[rule.field])) return '가로변';
+  }
   const all = Object.values(row).join(' ');
   if (/중앙/.test(all)) return '중앙';
   if (/가로변|가변|우측/.test(all)) return '가로변';
@@ -140,6 +150,8 @@ export function laneTypeOf(row: Record<string, string>): BusLaneType {
 
 export interface ParsedBusLanes {
   lanes: BusLane[];
+  /** 속성별 값 개수 (코드 해석용) */
+  valueCounts?: Record<string, Record<string, number>>;
   fields: string[];
   sample: Record<string, string>[];
   prj?: string;
@@ -171,11 +183,18 @@ export function parseBusLaneZip(zip: Uint8Array): ParsedBusLanes {
       const pts = part.map(([x, y]) => toLL(x, y));
       // 좌표가 서울 부근이 아니면 좌표계가 맞지 않은 것 — 버린다
       if (!pts.every(([lng, lat]) => lat > 37.3 && lat < 37.8 && lng > 126.6 && lng < 127.3)) continue;
-      lanes.push({ type, name: row['ROAD_NM'] || row['도로명'] || undefined, points: pts });
+      lanes.push({ type, name: row['ROAD_NM'] || row['도로명'] || undefined, attrs: row, points: pts });
       counts[type] += 1;
     }
   });
-  return { lanes, fields: dbf.fields, sample: dbf.rows.slice(0, 3), prj: prj ?? undefined, counts };
+  const valueCounts: Record<string, Record<string, number>> = {};
+  for (const f of ['A058_KND_C', 'A058_KND2_', 'FRM_CDE', 'ROD_GBN_CD', 'TFC_BSS_CD', 'VIEW_CDE', 'EVE_CDE', 'STAT_CDE']) {
+    if (!dbf.fields.includes(f)) continue;
+    const m: Record<string, number> = {};
+    for (const r of dbf.rows) m[r[f] ?? ''] = (m[r[f] ?? ''] ?? 0) + 1;
+    valueCounts[f] = m;
+  }
+  return { lanes, fields: dbf.fields, sample: dbf.rows.slice(0, 3), prj: prj ?? undefined, counts, valueCounts };
 }
 
 // ---------------------------------------------------------------------------
@@ -205,6 +224,25 @@ export class BusLaneIndex {
           }
       }
     }
+  }
+
+  /** 점 주변 전용차로 선들 (코드 확인용) */
+  around(lng: number, lat: number, radiusM: number): Array<{ distM: number; attrs?: Record<string, string> }> {
+    const out: Array<{ distM: number; attrs?: Record<string, string> }> = [];
+    const mx = 111320 * Math.cos((lat * Math.PI) / 180);
+    const my = 110540;
+    for (const lane of this.lanes) {
+      let best = Infinity;
+      for (let i = 1; i < lane.points.length; i++) {
+        const a = lane.points[i - 1], b = lane.points[i];
+        const ax = (a[0] - lng) * mx, ay = (a[1] - lat) * my, bx = (b[0] - lng) * mx, by = (b[1] - lat) * my;
+        const vx = bx - ax, vy = by - ay;
+        const t = Math.max(0, Math.min(1, -(ax * vx + ay * vy) / (vx * vx + vy * vy || 1e-9)));
+        best = Math.min(best, Math.hypot(ax + t * vx, ay + t * vy));
+      }
+      if (best <= radiusM) out.push({ distM: Math.round(best), attrs: lane.attrs });
+    }
+    return out.sort((x, y) => x.distM - y.distM);
   }
 
   /** 점에서 가장 가까운 전용차로까지 거리(m)와 종류 */

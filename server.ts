@@ -2132,8 +2132,22 @@ Keep it crisp, scannable, and grounded.`,
       counts: busLaneDb.counts,
       fields: busLaneDb.fields,
       sample: busLaneDb.sample,
+      valueCounts: busLaneDb.valueCounts,
       prj: busLaneDb.prj,
     });
+  });
+
+  // 코드 확인용: 좌표 주변 전용차로 선의 속성
+  app.get('/api/mdt/bus-lanes/near', (req, res) => {
+    const lat = Number(req.query.lat);
+    const lng = Number(req.query.lng);
+    if (!busLaneDb.index || !Number.isFinite(lat) || !Number.isFinite(lng)) {
+      res.status(400).json({ error: '버스전용차로 자료가 없거나 좌표가 잘못됨' });
+      return;
+    }
+    const pick = (a?: Record<string, string>) =>
+      a ? { KND: a.A058_KND_C, KND2: a.A058_KND2_, FRM: a.FRM_CDE, ROD: a.ROD_GBN_CD, TFC: a.TFC_BSS_CD, VIEW: a.VIEW_CDE, LEN: a.LENX } : {};
+    res.json(busLaneDb.index.around(lng, lat, Number(req.query.r ?? 60)).slice(0, 12).map((x) => ({ d: x.distM, ...pick(x.attrs) })));
   });
 
   app.get('/api/mdt/hospitals', async (req, res) => {

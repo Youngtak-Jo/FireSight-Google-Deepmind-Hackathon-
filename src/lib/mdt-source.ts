@@ -17,6 +17,7 @@ export interface BusLaneDb {
   counts?: Record<BusLaneType, number>;
   fields?: string[];
   sample?: Record<string, string>[];
+  valueCounts?: Record<string, Record<string, number>>;
   prj?: string;
   message?: string;
 }
@@ -58,6 +59,7 @@ export async function loadBusLanes(dataDir: string, env: NodeJS.ProcessEnv = pro
       counts: parsed.counts,
       fields: parsed.fields,
       sample: parsed.sample,
+      valueCounts: parsed.valueCounts,
       prj: parsed.prj?.slice(0, 160),
       message: `${parsed.lanes.length}개 선 (중앙 ${parsed.counts['중앙']} · 가로변 ${parsed.counts['가로변']} · 미상 ${parsed.counts['미상']}, ${from})`,
     });
