@@ -2,7 +2,7 @@
  * 차량 배치 위치(차량 부서) 검토 엔진
  *
  * 목표: 화재진압·구조·구급에 유리하면서, 관계없는 시민의 보행·차량 통행은 최대한 보장하는 위치.
- * 사람이 정한 배치 위치를 근거와 함께 점검하고, 넘치는 차량은 대기 위치를 제안한다. 최종 판단은 현장지휘관.
+ * 사람이 정한 배치 위치를 근거와 함께 점검하고, 들어가지 못하거나 넘치는 차량은 자원대기소를 제안한다. 최종 판단은 현장지휘관.
  *
  * 근거
  *  - 재난현장 표준작전절차 SOP 200 3.1.1.1: 선착대는 화염·폭발·낙하물 피해가 없는 곳, 후착대 배치 공간 고려
@@ -14,6 +14,9 @@
  *  - 도로명주소법 시행령 제3조: 대로(폭 40m↑ 또는 왕복 8차로↑) · 로(12~40m 또는 왕복 2~7차로) · 길(그 외)
  *  - 서울시 주차구획 정비 기준: 소방차 통행로 폭 3m 확보
  *  - 도로교통법 제32조: 소방용수시설 5m 이내 주정차 금지 / 소방기본법 제25조: 소방활동 방해 차량 강제처분
+ *  - 자동차 및 자동차부품의 성능과 기준에 관한 규칙 제9조: 최소회전반경(바깥쪽 앞바퀴 자국 중심선) 12m 이하
+ *  - 회전 진입: 일반 제원(축거·앞 오버행·차폭·최소회전반경)으로 차체가 쓸고 지나가는 폭을 계산해
+ *    진입 도로와 골목 폭, 모서리에 닿는지를 함께 본다 (단일 차체 정상 선회 모형, 좌우 여유 0.3m)
  */
 import type { ResponseUnit, ResponseUnitKind } from './incident-engine.ts';
 
@@ -36,6 +39,8 @@ export interface RoadInfo {
   intersectionNear?: boolean;
   overheadWires?: boolean;
   deadEnd?: boolean;
+  /** 한쪽에 주차 차량이 늘어서 있음 (유효 폭 2m 감소) */
+  parkedOneSide?: boolean;
 }
 
 export interface StagingSite {
@@ -48,7 +53,31 @@ export interface StagingSite {
   /** 연석을 따라 세울 수 있는 길이(m) */
   curbLengthM: number;
   turnaround: boolean;
+  /** 이 도로로 꺾어 들어오는 길 (회전 진입 검토) */
+  approach?: TurnApproach;
   note?: string;
+}
+
+export interface TurnApproach {
+  fromRoad: string;
+  /** 진입하기 전 도로의 폭(m). 모르면 도로 등급 최솟값 */
+  fromWidthM?: number;
+  fromLanesEachWay?: number;
+  /** 꺾는 각도 (기본 90도) */
+  turnDeg?: number;
+  /** 모서리 둥글기 반지름(m). 담장·건물 모서리면 0 */
+  cornerRadiusM?: number;
+}
+
+export interface TurnCheck {
+  kind: ResponseUnitKind;
+  label: string;
+  ok: boolean;
+  /** 꺾어 들어가려면 필요한 골목 폭(m), 진입 도로 폭이 충분할 때 기준 */
+  needM: number;
+  availM: number;
+  /** 가능할 때 쓰는 회전 반지름(m) */
+  radiusM?: number;
 }
 
 export interface HydrantPoint {
@@ -95,9 +124,14 @@ export interface PlacementAssessment {
   verdict: Verdict;
   score: number;
   roadClass: RoadClass;
+  /** 도로 전체 폭 */
+  roadWidthM: number;
+  /** 주차 차량을 뺀 쓸 수 있는 폭 */
   widthM: number;
   widthSource: WidthSource;
   capacity: number;
+  /** 차종별 회전 진입 가능 여부 */
+  turnChecks: TurnCheck[];
   /** 남는 연석 길이에 펌프차 크기 차량이 더 설 수 있는 대수 */
   spareSlots: number;
   passageLeftM: number;
@@ -115,15 +149,90 @@ export interface PlacementAssessment {
   basis: string[];
 }
 
-/** 일반적인 소방차 제원(가정). 실제 차량 제원으로 바꿔 쓸 수 있다. */
-export const VEHICLE_SPECS: Record<ResponseUnitKind | 'aerial', { lengthM: number; widthM: number; label: string }> = {
-  pump: { lengthM: 7.5, widthM: 2.5, label: '펌프차' },
-  tanker: { lengthM: 8.5, widthM: 2.5, label: '물탱크차' },
-  rescue: { lengthM: 8.5, widthM: 2.5, label: '구조공작차' },
-  ambulance: { lengthM: 6.0, widthM: 2.1, label: '구급차' },
-  command: { lengthM: 5.5, widthM: 2.0, label: '지휘차' },
-  aerial: { lengthM: 11.5, widthM: 5.5, label: '굴절·고가사다리차(아웃트리거 전개)' },
+/**
+ * 일반적인 소방차 제원(가정). 실제 차량 제원으로 바꿔 쓸 수 있다.
+ * minTurnRadiusM: 바깥쪽 앞바퀴 기준 최소회전반경 (법정 상한 12m)
+ */
+export interface VehicleSpec {
+  lengthM: number;
+  widthM: number;
+  wheelbaseM: number;
+  frontOverhangM: number;
+  minTurnRadiusM: number;
+  label: string;
+  /** 아웃트리거 전개 폭 (사다리차) */
+  deployWidthM?: number;
+}
+
+export const VEHICLE_SPECS: Record<ResponseUnitKind | 'aerial', VehicleSpec> = {
+  pump: { lengthM: 7.5, widthM: 2.5, wheelbaseM: 3.9, frontOverhangM: 1.3, minTurnRadiusM: 7.5, label: '펌프차' },
+  tanker: { lengthM: 8.5, widthM: 2.5, wheelbaseM: 4.6, frontOverhangM: 1.4, minTurnRadiusM: 8.5, label: '물탱크차' },
+  rescue: { lengthM: 8.5, widthM: 2.5, wheelbaseM: 4.6, frontOverhangM: 1.4, minTurnRadiusM: 8.5, label: '구조공작차' },
+  ambulance: { lengthM: 6.0, widthM: 2.1, wheelbaseM: 3.7, frontOverhangM: 0.9, minTurnRadiusM: 6.5, label: '구급차' },
+  command: { lengthM: 5.5, widthM: 2.0, wheelbaseM: 3.0, frontOverhangM: 0.9, minTurnRadiusM: 6.0, label: '지휘차' },
+  aerial: { lengthM: 11.5, widthM: 2.5, wheelbaseM: 5.8, frontOverhangM: 1.6, minTurnRadiusM: 11.0, label: '굴절·고가사다리차', deployWidthM: 5.5 },
 };
+
+/** 좌우 운전 여유 */
+export const TURN_MARGIN_M = 0.3;
+/** 한쪽 주차 차량이 차지하는 폭 */
+export const PARKED_CAR_WIDTH_M = 2.0;
+
+/**
+ * 반지름 R(바깥쪽 앞바퀴)로 돌 때 차체가 쓸고 지나가는 원
+ * 뒤축 연장선 위 회전 중심 기준: 바깥 뒷바퀴 Rr = √(R² − 축거²), 안쪽 차체 Ri = Rr − 차폭,
+ * 바깥 앞 모서리 Ro = √((축거+앞오버행)² + Rr²)
+ */
+export function sweptCircle(spec: VehicleSpec, radiusM = spec.minTurnRadiusM) {
+  const R = Math.max(radiusM, spec.minTurnRadiusM);
+  const Rr = Math.sqrt(R * R - spec.wheelbaseM ** 2);
+  const inner = Rr - spec.widthM - TURN_MARGIN_M;
+  const outer = Math.sqrt((spec.wheelbaseM + spec.frontOverhangM) ** 2 + Rr * Rr) + TURN_MARGIN_M;
+  return { inner, outer, sweptWidth: outer - inner };
+}
+
+/**
+ * 폭 W1 도로에서 폭 W2 골목으로 90° 꺾어 들어갈 수 있는지.
+ * 진입 도로 바깥쪽 가장자리를 y=0, 골목 바깥쪽 가장자리를 x=W2, 안쪽 모서리를 (0,W1)로 두고
+ * 회전 중심 C를 고른다: 바깥 원은 두 도로 바깥 가장자리 안에, 안쪽 모서리(둥글기 rc)는 안쪽 원 안에.
+ * 큰 반지름으로 크게 돌면 쓸고 지나가는 폭이 줄어드므로 최소회전반경부터 넓혀 가며 찾는다.
+ */
+export function canTurnInto(
+  spec: VehicleSpec,
+  fromWidthM: number,
+  toWidthM: number,
+  cornerRadiusM = 0
+): { ok: boolean; radiusM?: number; needM: number } {
+  let best = Infinity;
+  for (let R = spec.minTurnRadiusM; R <= spec.minTurnRadiusM + 30; R += 0.25) {
+    const { inner, outer, sweptWidth } = sweptCircle(spec, R);
+    best = Math.min(best, sweptWidth);
+    if (inner <= 0) continue;
+    // 바깥 원 조건: cy ≥ outer, cx ≤ W2 − outer / 직진 구간 조건: cy ≤ W1 + inner, cx ≥ −inner
+    const cxMax = toWidthM - outer;
+    const cyMin = outer;
+    if (cxMax < -inner || cyMin > fromWidthM + inner) continue;
+    // 모서리에서 가장 멀어지도록 C를 오른쪽 아래(cx 최대, cy 최소)에 둔다
+    const cx = cxMax;
+    const cy = cyMin;
+    let cornerOk = true;
+    if (cx < 0 && cy > fromWidthM) {
+      const rc = Math.max(0, cornerRadiusM);
+      const far = Math.hypot(cx - -rc, cy - (fromWidthM + rc)) + rc;
+      cornerOk = far <= inner;
+    }
+    if (cornerOk) return { ok: true, radiusM: Math.round(R * 4) / 4, needM: Math.round(sweptWidth * 10) / 10 };
+  }
+  return { ok: false, needM: Math.round(best * 10) / 10 };
+}
+
+/** 주어진 진입 도로 폭에서 골목으로 꺾어 들어가는 데 필요한 최소 골목 폭 (15 = 사실상 불가) */
+export function minAlleyWidthFor(spec: VehicleSpec, fromWidthM: number, cornerRadiusM = 0): number {
+  for (let w = 2.5; w <= 15; w += 0.1) {
+    if (canTurnInto(spec, fromWidthM, w, cornerRadiusM).ok) return Math.round(w * 10) / 10;
+  }
+  return 15;
+}
 
 export const PASSAGE_MIN_M = 3; // 서울시: 소방차 통행로 폭 3m
 export const LANE_WIDTH_M = 3.25;
@@ -240,8 +349,44 @@ export function assessPlacement(input: AssessInput, ctx: SiteContext): Placement
   const reasons: string[] = [];
   const warnings: string[] = [];
   const basis = new Set<string>();
-  const { widthM, source: widthSource, roadClass } = roadWidth(site.road);
-  const sorted = [...units].sort(arrivalOrder);
+  const { widthM: roadW, source: widthSource, roadClass } = roadWidth(site.road);
+  // 한쪽 주차 차량이 있으면 실제로 쓸 수 있는 폭이 그만큼 줄어든다
+  const widthM = Math.max(0, Math.round((roadW - (site.road.parkedOneSide ? PARKED_CAR_WIDTH_M : 0)) * 10) / 10);
+  if (site.road.parkedOneSide) {
+    warnings.push(`한쪽 주차 차량 — 쓸 수 있는 폭 ${widthM}m (견인·강제처분 검토, 소방기본법 제25조)`);
+    basis.add('소방기본법 제25조 (강제처분)');
+  }
+  const all = [...units].sort(arrivalOrder);
+
+  // 0) 회전 진입: 진입 도로에서 이 도로로 꺾어 들어갈 수 있는 차종인지 (일반 제원)
+  const turnChecks: TurnCheck[] = [];
+  const blocked: string[] = [];
+  if (site.approach) {
+    const from = roadWidth({
+      name: site.approach.fromRoad,
+      widthM: site.approach.fromWidthM,
+      lanesEachWay: site.approach.fromLanesEachWay,
+    }).widthM;
+    for (const kind of [...new Set(all.map((u) => u.kind))]) {
+      const spec = VEHICLE_SPECS[kind];
+      const r = canTurnInto(spec, from, widthM, site.approach.cornerRadiusM ?? 0);
+      const needM = minAlleyWidthFor(spec, from, site.approach.cornerRadiusM ?? 0);
+      turnChecks.push({ kind, label: spec.label, ok: r.ok, needM, availM: widthM, radiusM: r.radiusM });
+      if (!r.ok) blocked.push(...all.filter((u) => u.kind === kind).map((u) => u.callSign));
+    }
+    basis.add('자동차 성능기준 규칙 제9조 (최소회전반경)');
+    const bad = turnChecks.filter((t) => !t.ok);
+    if (bad.length) {
+      warnings.push(
+        `${site.approach.fromRoad}에서 꺾어 들어가기 어려움: ${bad
+          .map((t) => `${t.label}(필요 폭 ${t.needM >= 15 ? '15m 이상' : `${t.needM}m`})`)
+          .join(', ')} — 현재 폭 ${widthM}m. 해당 차량은 ${site.approach.fromRoad}에 세우고 수관 연장`
+      );
+    } else if (turnChecks.length) {
+      reasons.push(`${site.approach.fromRoad}에서 회전 진입 가능 (${turnChecks.map((t) => `${t.label} ${t.needM}m`).join(', ')})`);
+    }
+  }
+  const sorted = all.filter((u) => !blocked.includes(u.callSign));
 
   // 1) 공간: 몇 대가 서는지, 다른 차가 지나갈 3m가 남는지
   const fit = curbFit(site.curbLengthM, sorted);
@@ -251,7 +396,7 @@ export function assessPlacement(input: AssessInput, ctx: SiteContext): Placement
   const workSpace = sorted.some((u) => u.kind === 'pump' || u.kind === 'tanker') ? 1.0 : 0.5;
   const passageLeftM = Math.round((widthM - parkedWidth - workSpace) * 10) / 10;
   const keepsPassage = passageLeftM >= PASSAGE_MIN_M;
-  const overflow = sorted.slice(capacity).map((u) => u.callSign);
+  const overflow = [...blocked, ...sorted.slice(capacity).map((u) => u.callSign)];
 
   const widthNote =
     widthSource === 'field'
@@ -271,9 +416,11 @@ export function assessPlacement(input: AssessInput, ctx: SiteContext): Placement
   } else {
     reasons.push(`세운 뒤에도 통로 ${passageLeftM}m 남음 — 후착대 진입 가능`);
   }
-  if (overflow.length) {
-    warnings.push(`연석 ${site.curbLengthM}m에 ${capacity}대까지 — 대기 위치로 보낼 차량: ${overflow.join(', ')}`);
+  const curbOverflow = sorted.slice(capacity).map((u) => u.callSign);
+  if (curbOverflow.length) {
+    warnings.push(`연석 ${site.curbLengthM}m에 ${capacity}대까지 — 자원대기소로 보낼 차량: ${curbOverflow.join(', ')}`);
   }
+  if (blocked.length) warnings.push(`회전 진입이 어려워 자원대기소로 보낼 차량: ${blocked.join(', ')}`);
   if (!site.turnaround) {
     warnings.push('회차 공간 없음 — 후진 진입·유도요원 배치, 퇴각로 유지');
     basis.add('SOP 200 3.1.2.1 (회차 가능한 장소)');
@@ -382,6 +529,7 @@ export function assessPlacement(input: AssessInput, ctx: SiteContext): Placement
   let score = 100;
   if (!keepsPassage) score -= 25;
   score -= overflow.length * 8;
+  if (blocked.length) score -= 10;
   if (!site.turnaround) score -= 8;
   score -= trafficImpact === '높음' ? 15 : trafficImpact === '보통' ? 7 : 0;
   if (!site.road.sidewalk) score -= 8;
@@ -396,10 +544,12 @@ export function assessPlacement(input: AssessInput, ctx: SiteContext): Placement
     verdict,
     score,
     roadClass,
+    roadWidthM: roadW,
     widthM,
     widthSource,
     capacity,
     spareSlots,
+    turnChecks,
     passageLeftM,
     keepsPassage,
     lanesBlocked,
@@ -427,7 +577,7 @@ export interface ReviewTarget {
 
 /**
  * 모든 배치 위치를 검토하고 펌프차마다 소화전을 겹치지 않게 배정한다.
- * 넘치는 차량은 점수가 높고 자리가 남는 다른 배치 위치를 대기 위치로 제안한다.
+ * 들어가지 못하거나 넘치는 차량은 점수가 높고 자리가 남는 다른 배치 위치를 자원대기소로 제안한다.
  */
 export function reviewPlacements(
   targets: ReviewTarget[],
@@ -456,7 +606,7 @@ export function reviewPlacements(
     pick.assignedTo = pick.assignedTo ? `${pick.assignedTo}, ${u.callSign}` : u.callSign;
   }
 
-  // 넘치는 차량 → 대기 위치 제안
+  // 들어가지 못하거나 넘치는 차량 → 자원대기소 제안
   for (const t of targets) {
     const a = out[t.id];
     if (!a || !a.overflow.length) continue;
@@ -467,8 +617,8 @@ export function reviewPlacements(
       .sort((x, y) => y.a.score - x.a.score || haversine(t.coordinates, x.o.coordinates) - haversine(t.coordinates, y.o.coordinates))[0];
     a.warnings.push(
       alt
-        ? `대기 위치 제안: ${alt.o.label.split('—')[0].trim()} (${alt.a.roadClass}, 여유 ${alt.spare}대) — 필요할 때 투입, 호스는 진입구까지 연장`
-        : '대기 위치 제안: 가까운 큰길 가장자리 자원대기소 — 호스 연장'
+        ? `자원대기소 제안: ${alt.o.label.split('—')[0].trim()} (${alt.a.roadClass}, 여유 ${alt.spare}대) — 필요할 때 투입, 호스는 진입구까지 연장`
+        : '자원대기소 제안: 가까운 큰길 가장자리 — 필요할 때 투입, 호스 연장'
     );
   }
   return out;
