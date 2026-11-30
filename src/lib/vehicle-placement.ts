@@ -476,7 +476,10 @@ export function assessPlacement(input: AssessInput, ctx: SiteContext): Placement
   const hydrants = nearestHydrants(input.coordinates, ctx.hydrants);
   let waterSupply: string;
   const hasPump = sorted.some((u) => u.kind === 'pump');
-  if (!ctx.hydrants.length) {
+  const needsWater = sorted.some((u) => u.kind === 'pump' || u.kind === 'tanker' || u.kind === 'rescue');
+  if (!needsWater) {
+    waterSupply = '급수 필요 없음 (구급·지휘 차량 위치)';
+  } else if (!ctx.hydrants.length) {
     waterSupply = '소화전 자료 미연결 — 출동 중 예비 소방용수 2개소 이상 직접 확인 (SOP 200 2.2)';
     basis.add('SOP 200 2.2');
   } else if (!hydrants.length) {
