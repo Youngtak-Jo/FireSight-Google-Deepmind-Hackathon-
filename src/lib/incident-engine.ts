@@ -180,7 +180,8 @@ export interface FireSmokeZone {
 }
 
 /** 출동 차량 종류: 펌프차·물탱크차·구조대·구급차·지휘차 */
-export type ResponseUnitKind = 'pump' | 'tanker' | 'rescue' | 'ambulance' | 'command';
+/** 출동 차량 종류 — investigation = 화재조사차 (화재조사관 3명인 소방서만) */
+export type ResponseUnitKind = 'pump' | 'tanker' | 'rescue' | 'ambulance' | 'command' | 'investigation';
 
 /**
  * 출동 차량 1대. 호출명은 현장 방식(삼성펌프·삼성100·삼성구급)을 따른다.

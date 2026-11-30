@@ -68,7 +68,7 @@ export function CamPage() {
 
   const register = async (): Promise<string | null> => {
     if (!unit.trim()) {
-      setMsg('촬영자 호출명(예: 영상담당1)을 먼저 입력하세요.');
+      setMsg('촬영자 호출명(예: 강남지휘)을 먼저 입력하세요.');
       return null;
     }
     const r = await fetch('/api/feeds/register', {
@@ -174,7 +174,7 @@ export function CamPage() {
           <h1 className="text-base font-bold">FireSight 현장영상 송출</h1>
         </div>
         <p className="mt-1 text-[12px] text-zinc-400">
-          현장영상 담당 휴대폰 영상을 3초마다 한 장면씩 지휘부로 보냅니다. AI가 위험 징후를 찾으면 지휘관이 촬영 대상 진입대에 무전으로 알려줍니다.
+          현장영상 담당(보통 지휘차 운전대원) 휴대폰 영상을 3초마다 한 장면씩 지휘부로 보냅니다. AI가 위험 징후를 찾으면 지휘관이 촬영 대상 진입대에 무전으로 알려줍니다.
         </p>
 
         <div className="mt-3 space-y-2">
@@ -184,7 +184,7 @@ export function CamPage() {
               <input
                 value={unit}
                 onChange={(e) => setUnit(e.target.value)}
-                placeholder="예: 영상담당1"
+                placeholder="예: 강남지휘 (운전대원)"
                 disabled={mode !== 'idle'}
                 className="mt-0.5 w-full rounded-sm border border-zinc-700 bg-zinc-900 px-2 py-2 text-[15px]"
               />

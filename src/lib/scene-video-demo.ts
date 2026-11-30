@@ -1,13 +1,15 @@
 /**
- * 현장 영상 관제 시연 — 코엑스 지하1층 식당가 화재 (현장영상 담당 휴대폰 실시간 + 고프로 판독)
+ * 현장 영상 관제 시연 — 코엑스 지하1층 식당가 화재 (지휘차 운전대원 휴대폰 실시간 + 고프로 판독)
  * 실제 영상이 없으므로 AI 판단 결과를 정해진 순서로 넣고, 화면에는 '시연용' 그림을 보여준다.
  */
 import { FEED_ROLE_LABEL, type FrameAnalysis, type VideoFeed } from './scene-video.ts';
 
+/** 현장영상 담당은 보통 지휘차 운전대원이 겸한다 — 한 사람이 위치를 옮기며 촬영 */
 export const DEMO_VIDEO_FEEDS: VideoFeed[] = [
   {
     id: 'demo-phone-1',
-    unit: '영상담당1',
+    unit: '강남지휘',
+    member: '지휘차 운전대원 (현장영상 겸임)',
     targetUnit: '삼성펌프',
     role: 'scene_video',
     floor: 1,
@@ -16,36 +18,37 @@ export const DEMO_VIDEO_FEEDS: VideoFeed[] = [
     frameCount: 0,
     demo: true,
   },
-  {
-    id: 'demo-phone-2',
-    unit: '영상담당2',
-    targetUnit: '삼성펌프',
-    role: 'scene_video',
-    floor: -1,
-    locationLabel: '지하1층 북측 진입계단 아래 (진입 대기 지점)',
-    registeredAt: '',
-    frameCount: 0,
-    demo: true,
-  },
 ];
 
-type Step = { atSec: number; feedId: string; analysis: Partial<Omit<FrameAnalysis, 'at' | 'source'>> };
+type Step = {
+  atSec: number;
+  feedId: string;
+  /** 촬영자가 옮겨 간 위치 */
+  locationLabel?: string;
+  analysis: Partial<Omit<FrameAnalysis, 'at' | 'source'>>;
+};
 
-/** 현장영상 담당 휴대폰 실시간 영상 시연 */
+const NORTH = '지상 북문 출입구 (봉은사로)';
+const STAIR = '지하1층 북측 진입계단 위 (진입 대기 지점)';
+
+/** 지휘차 운전대원 휴대폰 실시간 영상 시연 */
 export const DEMO_VIDEO_SCRIPT: Step[] = [
   {
     atSec: 2,
     feedId: 'demo-phone-1',
+    locationLabel: NORTH,
     analysis: { summary: '북문 출입구 상부로 회색 연기 배출, 대피 인원 계단으로 올라오는 중', smokeDensity: 0.4, smokeColor: 'gray', visibility: 'good' },
   },
   {
-    atSec: 6,
-    feedId: 'demo-phone-2',
+    atSec: 7,
+    feedId: 'demo-phone-1',
+    locationLabel: STAIR,
     analysis: { summary: '계단 아래 통로 검은 연기, 삼성펌프 진입조 호스 전개 중', smokeDensity: 0.7, smokeColor: 'black', visibility: 'reduced' },
   },
   {
-    atSec: 12,
-    feedId: 'demo-phone-2',
+    atSec: 13,
+    feedId: 'demo-phone-1',
+    locationLabel: STAIR,
     analysis: {
       summary: '진입 통로 검은 연기층이 무릎 높이까지 빠르게 내려옴, 안쪽 천장 쪽 붉은빛',
       smokeDensity: 0.9,
@@ -56,25 +59,27 @@ export const DEMO_VIDEO_SCRIPT: Step[] = [
     },
   },
   {
-    atSec: 18,
+    atSec: 19,
     feedId: 'demo-phone-1',
-    analysis: {
-      summary: '북문 출입구 연기가 안으로 빨려 들어갔다 다시 뿜어져 나옴',
-      smokeDensity: 0.7,
-      smokeColor: 'black',
-      signs: ['pulsing_smoke'],
-      visibility: 'reduced',
-    },
-  },
-  {
-    atSec: 24,
-    feedId: 'demo-phone-2',
+    locationLabel: STAIR,
     analysis: {
       summary: '계단 아래 통로 바닥에 쓰러진 1명, 연기 속',
       smokeDensity: 0.8,
       smokeColor: 'black',
       victimsVisible: 1,
       victimNote: '진입계단 아래 통로 바닥',
+      visibility: 'reduced',
+    },
+  },
+  {
+    atSec: 25,
+    feedId: 'demo-phone-1',
+    locationLabel: NORTH,
+    analysis: {
+      summary: '북문 출입구 연기가 안으로 빨려 들어갔다 다시 뿜어져 나옴',
+      smokeDensity: 0.7,
+      smokeColor: 'black',
+      signs: ['pulsing_smoke'],
       visibility: 'reduced',
     },
   },

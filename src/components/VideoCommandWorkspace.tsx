@@ -397,7 +397,7 @@ export function VideoCommandWorkspace({ incident, by }: { incident: IncidentStat
       </div>
       {showLink && (
         <div data-testid="cam-link" className="border-b border-zinc-800 bg-zinc-900 px-3 py-2 text-[11px] text-zinc-300">
-          현장영상 담당 휴대폰에서 (이 컴퓨터와 같은 와이파이·핫스팟) 아래 주소를 여세요:
+          현장영상 담당(보통 지휘차 운전대원) 휴대폰에서 (이 컴퓨터와 같은 와이파이·핫스팟) 아래 주소를 여세요:
           {camUrls.map((u) => (
             <b key={u} className="ml-1 font-mono text-sky-300">
               {u}

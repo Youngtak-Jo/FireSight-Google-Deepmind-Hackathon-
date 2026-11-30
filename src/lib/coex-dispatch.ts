@@ -25,6 +25,7 @@
  * 가정: 송파100은 송파소방서 청사(오금로51길 56)에서 출동(구조대 위치 미확인). 차량 배치 위치·임무 배분,
  *   대피 인원 등은 시연용 시나리오다.
  */
+import { crewShort } from './crew.ts';
 import type {
   NearbyFireStation,
   ResponseLevelState,
@@ -96,7 +97,9 @@ export const COEX_UNITS = {
     u('가락펌프', 'pump', ST.garak, '삼성역 연결통로 연기 차단 지원 · 송풍기 배연', 'level2', 5725, 1336, true),
   ],
   command: [
-    u('현장대응단 지휘차', 'command', ST.gangnam, '현장지휘소 · 지휘권 선언 · 방재센터 정보 수집 [SOP 101·235]', 'initial', 972, 477),
+    u('현장대응단 지휘차', 'command', ST.gangnam, '현장지휘소 · 지휘권 선언 · 방재센터 정보 수집 [SOP 101·235] · 운전대원 현장영상 송출', 'initial', 972, 477),
+    // 강남소방서는 화재조사관 3명 → 화재조사차가 같이 출동 (2명인 소방서는 지휘차 동승)
+    u('강남조사', 'investigation', ST.gangnam, '화재조사관 3명 · 발화 지점 보존 요청·관계자 진술·CCTV/고프로 영상 확보', 'initial', 972, 477),
     u('세곡펌프', 'pump', ST.segok, '신속동료구조팀(RIT) · 지휘소 대기 [SOP 100 4.6]', 'level1', 7635, 1938),
   ],
   medical: [
@@ -366,11 +369,11 @@ export function coexDispatchTableMarkdown(phase: CoexPhase | 'all' = 'all'): str
     .sort((a, b) => (a.routeDurationSeconds ?? 0) - (b.routeDurationSeconds ?? 0))
     .map(
       (x) =>
-        `| **${x.callSign}** | ${PHASE_KO[x.dispatchPhase]}${x.outOfJurisdiction ? ' · 타관할' : ''} | ${x.role} | ${
+        `| **${x.callSign}** | ${PHASE_KO[x.dispatchPhase]}${x.outOfJurisdiction ? ' · 타관할' : ''} | ${crewShort(x)} | ${x.role} | ${
           x.routeDurationSeconds ? min(x.routeDurationSeconds) : '-'
         } |`
     );
-  return ['| 호출명 | 출동 | 임무 | 도착 예상 |', '| :--- | :--- | :--- | :--- |', ...rows].join('\n');
+  return ['| 호출명 | 출동 | 탑승 | 임무 | 도착 예상 |', '| :--- | :--- | :--- | :--- | :--- |', ...rows].join('\n');
 }
 
 export const COEX_UNIT_COUNTS = {

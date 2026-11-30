@@ -2215,7 +2215,7 @@ export function createFireTruck3DAsset(isSelected: boolean): THREE.Group {
  * 펌프차: 빨간 차체 + 은색 수납함, 구조대: 주황 차체 + 흰 띠, 구급차: 흰 차체 + 빨간 띠, 지휘차: 흰·빨강 SUV.
  */
 export function createResponseVehicle3DAsset(
-  kind: 'pump' | 'tanker' | 'rescue' | 'ambulance' | 'command',
+  kind: 'pump' | 'tanker' | 'rescue' | 'ambulance' | 'command' | 'investigation',
   isSelected: boolean
 ): THREE.Group {
   const g = new THREE.Group();
@@ -2228,7 +2228,7 @@ export function createResponseVehicle3DAsset(
     : 0xf8fafc;
   const stripeColor = kind === 'pump' ? 0xd4d4d8 : kind === 'rescue' ? 0xf8fafc : 0xdc2626;
   const dims =
-    kind === 'command' ? { len: 3.6, h: 1.25, w: 1.7, cab: 1.2 }
+    kind === 'command' || kind === 'investigation' ? { len: 3.6, h: 1.25, w: 1.7, cab: 1.2 }
     : kind === 'ambulance' ? { len: 4.4, h: 1.7, w: 1.8, cab: 1.2 }
     : { len: 5.2, h: 1.6, w: 2.0, cab: 1.6 };
   const dark = mat(0x18181b, 0.8, 0.3);
@@ -2256,7 +2256,7 @@ export function createResponseVehicle3DAsset(
   g.add(glass);
   const bar = new THREE.Mesh(
     new THREE.BoxGeometry(0.3, 0.15, dims.w * 0.7),
-    new THREE.MeshBasicMaterial({ color: kind === 'ambulance' || kind === 'command' ? 0x3b82f6 : 0xff2222 })
+    new THREE.MeshBasicMaterial({ color: kind === 'ambulance' || kind === 'command' || kind === 'investigation' ? 0x3b82f6 : 0xff2222 })
   );
   bar.position.set(dims.len / 2 - dims.cab / 2, 0.62 + dims.h * 0.85 + 0.08, 0);
   g.add(bar);

@@ -19,7 +19,7 @@
 import type { BusLaneIndex } from './bus-lanes.ts';
 
 export type Mission = 'dispatch' | 'transport';
-export type VehicleKind = 'pump' | 'tanker' | 'rescue' | 'ambulance' | 'command';
+export type VehicleKind = 'pump' | 'tanker' | 'rescue' | 'ambulance' | 'command' | 'investigation';
 
 /** 카카오 traffic_state: 0 정보 없음, 1 정체, 2 지체, 3 서행, 4 원활, 6 통행 불가(사고 등) */
 export const TRAFFIC_KO: Record<number, string> = { 0: '정보 없음', 1: '정체', 2: '지체', 3: '서행', 4: '원활', 6: '통행 불가' };
@@ -362,5 +362,5 @@ export function planEmergencyRoute(routes: ParsedRoute[], opts: AnalyzeOptions):
 /** 카카오 길찾기 차종 (통행료·차종 제약용) */
 export function kakaoCarType(kind: VehicleKind): number {
   // 1 소형, 2 중형, 3 대형, 4 대형화물, 5 특수화물, 6 경차, 7 이륜
-  return kind === 'command' ? 1 : kind === 'ambulance' ? 2 : kind === 'pump' ? 3 : 4;
+  return kind === 'command' || kind === 'investigation' ? 1 : kind === 'ambulance' ? 2 : kind === 'pump' ? 3 : 4;
 }

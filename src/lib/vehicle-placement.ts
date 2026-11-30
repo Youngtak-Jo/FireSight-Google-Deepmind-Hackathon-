@@ -170,6 +170,7 @@ export const VEHICLE_SPECS: Record<ResponseUnitKind | 'aerial', VehicleSpec> = {
   rescue: { lengthM: 8.5, widthM: 2.5, wheelbaseM: 4.6, frontOverhangM: 1.4, minTurnRadiusM: 8.5, label: '구조공작차' },
   ambulance: { lengthM: 6.0, widthM: 2.1, wheelbaseM: 3.7, frontOverhangM: 0.9, minTurnRadiusM: 6.5, label: '구급차' },
   command: { lengthM: 5.5, widthM: 2.0, wheelbaseM: 3.0, frontOverhangM: 0.9, minTurnRadiusM: 6.0, label: '지휘차' },
+  investigation: { lengthM: 5.3, widthM: 1.9, wheelbaseM: 3.1, frontOverhangM: 0.9, minTurnRadiusM: 6.0, label: '화재조사차' },
   aerial: { lengthM: 11.5, widthM: 2.5, wheelbaseM: 5.8, frontOverhangM: 1.6, minTurnRadiusM: 11.0, label: '굴절·고가사다리차', deployWidthM: 5.5 },
 };
 

@@ -363,7 +363,7 @@ export function judgeFuels(c: Context): { fuels: FuelItem[]; load: TacticsAssess
 }
 
 export function judgeCause(c: Context, fuels: FuelItem[]): TacticsAssessment['cause'] {
-  const caution = '진압 전술 판단을 위한 추정입니다. 발화 원인은 화재조사로 확정합니다.';
+  const caution = '진압 전술 판단을 위한 추정입니다. 발화 원인은 화재조사관이 감식으로 확정합니다 — 발화 지점 주변 과잉 주수·파괴 자제.';
   const labels = new Set(fuels.map((f) => f.label));
   const where = c.fireRoom?.name ?? '화점';
   const reasons: string[] = [];
