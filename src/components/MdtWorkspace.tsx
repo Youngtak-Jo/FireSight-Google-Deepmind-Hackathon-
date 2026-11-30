@@ -1,0 +1,341 @@
+import * as React from 'react';
+import { Navigation, Siren, Hospital, ShieldAlert, Clock, Route as RouteIcon, Bus, CornerDownRight, Scale, RefreshCw, TriangleAlert } from 'lucide-react';
+import type { IncidentState, ResponseUnit } from '../lib/incident-engine';
+import type { EmergencyPlan, Maneuver, RouteAnalysis } from '../lib/emergency-routing';
+
+type Mission = 'dispatch' | 'transport';
+
+interface MdtResponse {
+  fetchedAt: string;
+  unit: ResponseUnit;
+  mission: Mission;
+  origin: { lat: number; lng: number; label: string };
+  destination: { lat: number; lng: number; label: string };
+  plan: EmergencyPlan;
+  lastMile: { ok: boolean; text: string } | null;
+  busLanes: { status: string; message?: string };
+  routeCount: number;
+}
+
+interface HospitalHit {
+  name: string;
+  address: string;
+  phone?: string;
+  lat: number;
+  lng: number;
+  distanceM: number;
+}
+
+const STATE_COLOR: Record<number, string> = { 1: '#ef4444', 2: '#f97316', 3: '#eab308', 4: '#22c55e', 6: '#a855f7', 0: '#a1a1aa' };
+const STATE_KO: Record<number, string> = { 0: '정보 없음', 1: '정체', 2: '지체', 3: '서행', 4: '원활', 6: '통행 불가' };
+
+const fmt = (s: number) => {
+  const m = Math.floor(s / 60);
+  const r = Math.round(s % 60);
+  return m ? `${m}분 ${r}초` : `${r}초`;
+};
+const km = (m: number) => (m >= 1000 ? `${(m / 1000).toFixed(1)}km` : `${Math.round(m)}m`);
+
+const MANEUVER_STYLE: Record<Maneuver['kind'], string> = {
+  central_bus_lane: 'border-sky-500/60 bg-sky-950/40',
+  curb_bus_lane: 'border-sky-500/40 bg-sky-950/20',
+  cross_center: 'border-amber-500/60 bg-amber-950/30',
+  yield: 'border-zinc-600 bg-zinc-900',
+  speed: 'border-zinc-600 bg-zinc-900',
+  signal: 'border-red-500/50 bg-red-950/25',
+  blocked: 'border-purple-500/60 bg-purple-950/30',
+  last_mile: 'border-red-500/60 bg-red-950/30',
+};
+
+function RouteMap({ plan, origin, destination }: { plan: EmergencyPlan; origin: MdtResponse['origin']; destination: MdtResponse['destination'] }) {
+  const all: RouteAnalysis[] = [plan.best, ...plan.alternatives];
+  const pts = all.flatMap((a) => a.segments.flatMap((s) => s.path)).concat([[origin.lng, origin.lat], [destination.lng, destination.lat]]);
+  if (!pts.length) return null;
+  const lat0 = pts.reduce((s, p) => s + p[1], 0) / pts.length;
+  const kx = Math.cos((lat0 * Math.PI) / 180);
+  const xs = pts.map((p) => p[0] * kx);
+  const ys = pts.map((p) => p[1]);
+  const minX = Math.min(...xs), maxX = Math.max(...xs), minY = Math.min(...ys), maxY = Math.max(...ys);
+  const W = 1000, H = 640, pad = 40;
+  const sc = Math.min((W - 2 * pad) / Math.max(maxX - minX, 1e-6), (H - 2 * pad) / Math.max(maxY - minY, 1e-6));
+  const P = (lng: number, lat: number) => [pad + (lng * kx - minX) * sc, H - pad - (lat - minY) * sc] as const;
+  const d = (path: Array<[number, number]>) => path.map(([x, y], i) => `${i ? 'L' : 'M'}${P(x, y)[0].toFixed(1)},${P(x, y)[1].toFixed(1)}`).join(' ');
+  const o = P(origin.lng, origin.lat);
+  const t = P(destination.lng, destination.lat);
+  return (
+    <svg viewBox={`0 0 ${W} ${H}`} className="h-full w-full" data-testid="mdt-route-map">
+      <rect width={W} height={H} fill="#09090b" />
+      {plan.alternatives.map((a) =>
+        a.segments.map((s, i) => <path key={`alt-${a.index}-${i}`} d={d(s.path)} stroke="#3f3f46" strokeWidth={6} fill="none" strokeLinecap="round" />)
+      )}
+      {plan.best.segments.map((s, i) =>
+        s.busLane ? (
+          <path key={`bl-${i}`} d={d(s.path)} stroke={s.busLane === 'central' ? '#38bdf8' : '#7dd3fc'} strokeWidth={16} fill="none" strokeLinecap="round" opacity={0.55} />
+        ) : null
+      )}
+      {plan.best.segments.map((s, i) => (
+        <path key={`seg-${i}`} d={d(s.path)} stroke={STATE_COLOR[s.state] ?? '#a1a1aa'} strokeWidth={7} fill="none" strokeLinecap="round" />
+      ))}
+      <circle cx={o[0]} cy={o[1]} r={13} fill="#fafafa" stroke="#09090b" strokeWidth={3} />
+      <text x={o[0] + 18} y={o[1] + 6} fill="#fafafa" fontSize={22} fontWeight={700}>
+        출발 · {origin.label}
+      </text>
+      <circle cx={t[0]} cy={t[1]} r={15} fill="#ef4444" stroke="#fff" strokeWidth={3} />
+      <text x={t[0] + 20} y={t[1] + 7} fill="#fecaca" fontSize={22} fontWeight={700}>
+        도착 · {destination.label}
+      </text>
+    </svg>
+  );
+}
+
+export function MdtWorkspace({ incident }: { incident: IncidentState }) {
+  const units = React.useMemo(
+    () => incident.scene.stagingCandidates.flatMap((s) => (s.units ?? []).map((u) => ({ u, staging: s.label.split('—')[0].trim() }))),
+    [incident.scene.stagingCandidates]
+  );
+  const [callSign, setCallSign] = React.useState<string>('');
+  const [mission, setMission] = React.useState<Mission>('dispatch');
+  const [hospitals, setHospitals] = React.useState<HospitalHit[] | null>(null);
+  const [hospital, setHospital] = React.useState<HospitalHit | null>(null);
+  const [data, setData] = React.useState<MdtResponse | null>(null);
+  const [error, setError] = React.useState<string | null>(null);
+  const [loading, setLoading] = React.useState(false);
+
+  React.useEffect(() => {
+    if (!callSign && units.length) setCallSign(units[0].u.callSign);
+  }, [units, callSign]);
+
+  React.useEffect(() => {
+    if (mission !== 'transport' || hospitals) return;
+    fetch('/api/mdt/hospitals')
+      .then((r) => r.json())
+      .then((j) => (j.hospitals ? setHospitals(j.hospitals) : setError(j.error || '병원을 찾지 못했습니다.')))
+      .catch(() => setError('병원 검색 실패'));
+  }, [mission, hospitals]);
+
+  const load = React.useCallback(async () => {
+    if (!callSign) return;
+    if (mission === 'transport' && !hospital) {
+      setData(null);
+      return;
+    }
+    setLoading(true);
+    setError(null);
+    try {
+      const r = await fetch('/api/mdt/route', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ callSign, mission, hospital }),
+      });
+      const j = await r.json();
+      if (!r.ok) throw new Error(j.error || `HTTP ${r.status}`);
+      setData(j);
+    } catch (e: any) {
+      setError(String(e?.message || e));
+      setData(null);
+    } finally {
+      setLoading(false);
+    }
+  }, [callSign, mission, hospital]);
+
+  React.useEffect(() => {
+    void load();
+  }, [load]);
+
+  if (!units.length) {
+    return (
+      <div className="flex h-full items-center justify-center bg-zinc-950 p-6 text-center text-sm text-zinc-400">
+        출동 차량이 정해지면 MDT 경로 안내가 열립니다. (데모 3: 코엑스로 시험해 보세요)
+      </div>
+    );
+  }
+
+  const plan = data?.plan;
+  const saved = plan ? Math.max(0, plan.best.normalS - plan.best.emergencyS) : 0;
+
+  return (
+    <div data-testid="mdt-workspace" className="flex h-full w-full flex-col overflow-hidden bg-zinc-950 text-zinc-100">
+      {/* 차량·임무 선택 */}
+      <div className="shrink-0 space-y-2 border-b border-zinc-800 p-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="inline-flex items-center gap-1.5 text-sm font-bold text-red-400">
+            <Siren className="h-4 w-4" /> MDT 긴급 경로
+          </span>
+          <div className="inline-flex overflow-hidden rounded-md border border-zinc-700">
+            {(['dispatch', 'transport'] as const).map((m) => (
+              <button
+                key={m}
+                type="button"
+                data-testid={`mdt-mission-${m}`}
+                onClick={() => setMission(m)}
+                className={`px-4 py-2 text-base font-bold ${mission === m ? (m === 'dispatch' ? 'bg-red-600 text-white' : 'bg-emerald-600 text-white') : 'bg-zinc-900 text-zinc-300'}`}
+              >
+                {m === 'dispatch' ? '출동' : '병원 이송'}
+              </button>
+            ))}
+          </div>
+          <button
+            type="button"
+            onClick={() => void load()}
+            className="ml-auto inline-flex items-center gap-1.5 rounded-md border border-zinc-700 bg-zinc-900 px-3 py-2 text-sm font-semibold"
+          >
+            <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} /> 다시 탐색
+          </button>
+        </div>
+        <div className="flex gap-1.5 overflow-x-auto pb-1">
+          {units
+            .filter((x) => (mission === 'transport' ? x.u.kind === 'ambulance' : true))
+            .map(({ u }) => (
+              <button
+                key={u.callSign}
+                type="button"
+                onClick={() => setCallSign(u.callSign)}
+                className={`shrink-0 rounded-md border px-3 py-2 text-sm font-bold ${
+                  callSign === u.callSign ? 'border-amber-400 bg-amber-500 text-zinc-950' : 'border-zinc-700 bg-zinc-900 text-zinc-200'
+                }`}
+              >
+                {u.callSign}
+              </button>
+            ))}
+        </div>
+        {mission === 'transport' && (
+          <div className="flex gap-1.5 overflow-x-auto pb-1" data-testid="mdt-hospitals">
+            {(hospitals ?? []).map((h) => (
+              <button
+                key={`${h.name}-${h.lat}`}
+                type="button"
+                onClick={() => setHospital(h)}
+                className={`shrink-0 rounded-md border px-3 py-1.5 text-left text-xs ${
+                  hospital?.name === h.name ? 'border-emerald-400 bg-emerald-900/50' : 'border-zinc-700 bg-zinc-900'
+                }`}
+              >
+                <div className="flex items-center gap-1 text-sm font-bold">
+                  <Hospital className="h-3.5 w-3.5 text-emerald-400" />
+                  {h.name}
+                </div>
+                <div className="text-zinc-400">{km(h.distanceM)} · {h.phone ?? '전화 미상'}</div>
+              </button>
+            ))}
+            {!hospitals && <span className="text-xs text-zinc-400">주변 응급실 찾는 중…</span>}
+          </div>
+        )}
+      </div>
+
+      {error && (
+        <div className="m-2 rounded-md border border-red-500/50 bg-red-950/40 p-3 text-sm text-red-200">
+          <TriangleAlert className="mr-1 inline h-4 w-4" />
+          {error}
+        </div>
+      )}
+      {mission === 'transport' && !hospital && !error && (
+        <div className="m-2 text-sm text-zinc-400">이송할 병원을 고르세요. 수용 가능 여부·병상은 구급상황관리센터로 확인하세요.</div>
+      )}
+
+      {plan && data && (
+        <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto p-2 lg:flex-row lg:overflow-hidden">
+          {/* 왼쪽: 도착 시간 + 지도 */}
+          <div className="flex shrink-0 flex-col gap-2 lg:min-h-0 lg:w-[58%] lg:shrink">
+            <div className="grid grid-cols-3 gap-2" data-testid="mdt-eta">
+              <div className="col-span-2 rounded-lg border border-red-500/50 bg-red-950/30 p-3">
+                <div className="flex items-center gap-1.5 text-xs font-semibold text-red-300">
+                  <Clock className="h-3.5 w-3.5" /> 긴급 기동 예상 ({data.unit.callSign} → {data.destination.label})
+                </div>
+                <div className="text-4xl font-black tracking-tight">{fmt(plan.best.emergencyS)}</div>
+                <div className="text-sm text-zinc-300">
+                  {km(plan.best.distanceM)} · 일반 차량 {fmt(plan.best.normalS)}
+                  {saved > 0 && <b className="ml-1 text-emerald-300">−{fmt(saved)}</b>}
+                </div>
+              </div>
+              <div className="rounded-lg border border-zinc-700 bg-zinc-900 p-3 text-xs text-zinc-300">
+                <div className="flex items-center gap-1 font-semibold">
+                  <RouteIcon className="h-3.5 w-3.5" /> 경로 {data.routeCount}개 비교
+                </div>
+                <div>정체·지체 {km(plan.best.congestedM)}</div>
+                <div className="text-sky-300">
+                  <Bus className="mr-1 inline h-3 w-3" />
+                  중앙 {km(plan.best.busLaneM.central)}
+                  {plan.best.busLaneM.curb ? ` · 가로변 ${km(plan.best.busLaneM.curb)}` : ''}
+                </div>
+              </div>
+            </div>
+            <div className="rounded-md border border-zinc-800 bg-zinc-900/60 px-3 py-2 text-sm" data-testid="mdt-why">
+              <Navigation className="mr-1 inline h-4 w-4 text-amber-400" />
+              {plan.why}
+            </div>
+            {data.lastMile && (
+              <div
+                data-testid="mdt-last-mile"
+                className={`rounded-md border px-3 py-2 text-sm font-semibold ${data.lastMile.ok ? 'border-emerald-500/50 bg-emerald-950/30 text-emerald-200' : 'border-red-500/60 bg-red-950/40 text-red-200'}`}
+              >
+                <CornerDownRight className="mr-1 inline h-4 w-4" />
+                {data.lastMile.text}
+              </div>
+            )}
+            <div className="relative h-[300px] shrink-0 overflow-hidden rounded-lg border border-zinc-800 lg:h-auto lg:min-h-[260px] lg:flex-1">
+              <RouteMap plan={plan} origin={data.origin} destination={data.destination} />
+              <div className="absolute bottom-1 left-1 flex flex-wrap gap-2 rounded bg-zinc-950/85 px-2 py-1 text-[10px]">
+                {[4, 3, 2, 1].map((s) => (
+                  <span key={s} className="inline-flex items-center gap-1">
+                    <span className="inline-block h-1.5 w-4 rounded" style={{ background: STATE_COLOR[s] }} />
+                    {STATE_KO[s]}
+                  </span>
+                ))}
+                <span className="inline-flex items-center gap-1 text-sky-300">
+                  <span className="inline-block h-2.5 w-4 rounded bg-sky-400/60" /> 버스전용차로
+                </span>
+                <span className="text-zinc-500">회색: 다른 후보 경로</span>
+              </div>
+            </div>
+          </div>
+
+          {/* 오른쪽: 기동 안내 */}
+          <div className="flex shrink-0 flex-col gap-2 lg:min-h-0 lg:w-[42%] lg:shrink lg:overflow-y-auto">
+            <div className="text-sm font-bold text-zinc-200">구간별 긴급 기동 안내</div>
+            {plan.best.maneuvers.length === 0 && (
+              <div className="rounded-md border border-zinc-800 p-3 text-sm text-zinc-400">정체 구간 없음 — 속도 제한 특례 범위에서 안전 운행</div>
+            )}
+            {plan.best.maneuvers.map((m, i) => (
+              <div key={`${m.kind}-${m.road}-${i}`} data-testid="mdt-maneuver" className={`rounded-lg border p-3 ${MANEUVER_STYLE[m.kind]}`}>
+                <div className="flex items-baseline justify-between gap-2">
+                  <div className="text-lg font-black leading-tight">{m.title}</div>
+                  {m.savedS > 0 && <div className="shrink-0 font-mono text-sm text-emerald-300">−{fmt(m.savedS)}</div>}
+                </div>
+                <div className="text-sm text-zinc-300">
+                  {m.road}
+                  {m.distanceM > 0 && ` · ${km(m.distanceM)}`}
+                  {m.state > 0 && <span style={{ color: STATE_COLOR[m.state] }}> · {STATE_KO[m.state]}</span>}
+                </div>
+                <div className="mt-1 text-sm text-zinc-200">{m.detail}</div>
+                {m.law.length > 0 && (
+                  <div className="mt-1 flex flex-wrap gap-1">
+                    {m.law.map((l) => (
+                      <span key={l} className="rounded border border-zinc-600 px-1.5 py-0.5 text-[10px] text-zinc-300">
+                        <Scale className="mr-0.5 inline h-2.5 w-2.5" />
+                        {l}
+                      </span>
+                    ))}
+                  </div>
+                )}
+              </div>
+            ))}
+            <div className="rounded-lg border border-amber-500/40 bg-amber-950/20 p-3 text-xs text-amber-100" data-testid="mdt-safety">
+              <div className="mb-1 flex items-center gap-1 font-bold">
+                <ShieldAlert className="h-3.5 w-3.5" /> 안전·법적 주의
+              </div>
+              <ul className="list-disc space-y-0.5 pl-4">
+                {plan.safety.map((s) => (
+                  <li key={s}>{s}</li>
+                ))}
+              </ul>
+            </div>
+            <div className="text-[10px] text-zinc-500">
+              실시간 교통: 카카오모빌리티 ({new Date(data.fetchedAt).toLocaleTimeString('ko-KR')}) · 버스전용차로:{' '}
+              {data.busLanes.status === 'ok' ? `서울시 교통운영과 OA-22396 — ${data.busLanes.message}` : `미연결 (${data.busLanes.message ?? '불러오는 중'})`} ·
+              긴급 기동 시간은 가정값으로 계산한 예상치
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
