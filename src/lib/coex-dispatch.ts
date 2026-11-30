@@ -174,6 +174,7 @@ export const COEX_SITES: Record<string, StagingSite> = {
   },
   'stg-west': {
     road: { name: '테헤란로87길', sidewalk: false },
+    approach: { fromRoad: '테헤란로', fromLanesEachWay: 5, turnDeg: 90, cornerRadiusM: 0 },
     side: 'west',
     distanceToBuildingM: 10,
     toEntranceM: 15,

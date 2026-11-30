@@ -1,5 +1,5 @@
 import * as React from 'react';
-import { Droplets, TrafficCone, Footprints, ShieldAlert, CheckCircle2, Ruler, BookOpen } from 'lucide-react';
+import { Droplets, TrafficCone, Footprints, ShieldAlert, CheckCircle2, Ruler, BookOpen, CornerDownRight } from 'lucide-react';
 import type { StagingCandidate } from '../lib/incident-engine';
 import type { PlacementAssessment, Verdict } from '../lib/vehicle-placement';
 
@@ -10,6 +10,9 @@ export type StagingSitePatch = {
   turnaround?: boolean;
   curbLengthM?: number;
   overheadWires?: boolean;
+  parkedOneSide?: boolean;
+  approachFromWidthM?: number;
+  cornerRadiusM?: number;
 };
 
 export const VERDICT_STYLE: Record<Verdict, string> = {
@@ -64,7 +67,8 @@ export function PlacementDetail({
       <div className="flex items-start gap-1.5 text-zinc-300">
         <Ruler className="mt-0.5 h-3 w-3 shrink-0 text-zinc-400" />
         <span>
-          {site.road.name} <b className="text-zinc-100">{p.roadClass}</b> · 폭 {p.widthM}m ({WIDTH_SOURCE_KO[p.widthSource]}) ·{' '}
+          {site.road.name} <b className="text-zinc-100">{p.roadClass}</b> · 폭 {p.roadWidthM}m ({WIDTH_SOURCE_KO[p.widthSource]})
+          {p.roadWidthM !== p.widthM ? ` − 주차 차량 = 쓸 수 있는 폭 ${p.widthM}m` : ''} ·{' '}
           {p.keepsPassage ? (
             <span className="text-emerald-300">통로 {p.passageLeftM}m 남음</span>
           ) : (
@@ -73,6 +77,20 @@ export function PlacementDetail({
           · {p.capacity}대 수용{p.spareSlots > 0 ? ` (+${p.spareSlots}대 여유)` : ''}
         </span>
       </div>
+      {p.turnChecks.length > 0 && site.approach && (
+        <div data-testid="placement-turn" className="flex items-start gap-1.5 text-zinc-300">
+          <CornerDownRight className="mt-0.5 h-3 w-3 shrink-0 text-violet-300" />
+          <span>
+            {site.approach.fromRoad}에서 꺾어 들어가기 (필요 폭 / 현재 {p.widthM}m):{' '}
+            {p.turnChecks.map((t, i) => (
+              <span key={t.kind} className={t.ok ? 'text-emerald-300' : 'text-red-300'}>
+                {i > 0 ? ' · ' : ''}
+                {t.label} {t.needM >= 15 ? '불가' : `${t.needM}m`} {t.ok ? '가능' : '어려움'}
+              </span>
+            ))}
+          </span>
+        </div>
+      )}
       <div className="flex items-start gap-1.5 text-zinc-300">
         <TrafficCone className="mt-0.5 h-3 w-3 shrink-0 text-amber-400" />
         <span>
@@ -170,6 +188,14 @@ export function PlacementDetail({
             <label className="inline-flex items-center gap-1">
               <input type="checkbox" checked={site.turnaround} onChange={(e) => onUpdate({ turnaround: e.target.checked })} />
               회차 가능
+            </label>
+            <label className="inline-flex items-center gap-1">
+              <input
+                type="checkbox"
+                checked={!!site.road.parkedOneSide}
+                onChange={(e) => onUpdate({ parkedOneSide: e.target.checked })}
+              />
+              한쪽 주차 차량
             </label>
             <label className="inline-flex items-center gap-1">
               <input

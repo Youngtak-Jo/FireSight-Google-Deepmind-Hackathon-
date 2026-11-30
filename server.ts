@@ -2123,7 +2123,7 @@ Keep it crisp, scannable, and grounded.`,
 
   // 선착대가 무전으로 알려준 도로 폭·차로 수 등을 반영해 차량 배치 위치를 다시 검토
   app.post('/api/incident/staging-site', (req, res) => {
-    const { stagingId, widthM, lanesEachWay, sidewalk, turnaround, curbLengthM, overheadWires } = req.body || {};
+    const { stagingId, widthM, lanesEachWay, sidewalk, turnaround, curbLengthM, overheadWires, parkedOneSide, approachFromWidthM, cornerRadiusM } = req.body || {};
     const idx = incidentState.scene.stagingCandidates.findIndex((s) => s.id === stagingId);
     if (idx < 0 || !incidentState.scene.stagingCandidates[idx].site) {
       res.status(404).json({ error: '도로 정보가 있는 배치 위치를 찾지 못했습니다.' });
@@ -2145,7 +2145,15 @@ Keep it crisp, scannable, and grounded.`,
         lanesEachWay: num(lanesEachWay, 1, 8) ?? site.road.lanesEachWay,
         sidewalk: typeof sidewalk === 'boolean' ? sidewalk : site.road.sidewalk,
         overheadWires: typeof overheadWires === 'boolean' ? overheadWires : site.road.overheadWires,
+        parkedOneSide: typeof parkedOneSide === 'boolean' ? parkedOneSide : site.road.parkedOneSide,
       },
+      approach: site.approach
+        ? {
+            ...site.approach,
+            fromWidthM: num(approachFromWidthM, 2, 80) ?? site.approach.fromWidthM,
+            cornerRadiusM: num(cornerRadiusM, 0, 20) ?? site.approach.cornerRadiusM,
+          }
+        : site.approach,
     };
     const stagingCandidates = [...incidentState.scene.stagingCandidates];
     stagingCandidates[idx] = { ...cur, site: nextSite };

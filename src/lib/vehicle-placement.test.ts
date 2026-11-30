@@ -159,9 +159,45 @@ test('코엑스: 서문 이면도로는 폭 미확인이라 조건부 이하, �
   assert.equal(west.placement?.widthSource, 'road_class_min');
   assert.equal(west.placement?.keepsPassage, false);
   assert.ok(west.placement!.overflow.length >= 1);
-  assert.ok(west.placement!.warnings.some((w) => /대기 위치 제안/.test(w)));
+  assert.ok(west.placement!.warnings.some((w) => /자원대기소 제안/.test(w)));
   assert.equal(north.placement?.roadClass, '로');
   assert.ok(north.placement!.score > west.placement!.score);
   assert.ok(south.placement!.warnings.some((w) => /배기측/.test(w)));
   assert.match(north.placement!.waterSupply, /소화전 자료 미연결/);
+});
+
+test('회전 진입: 큰길에서는 좁은 골목도 들어가지만 골목끼리 꺾을 때는 더 넓어야 한다', async () => {
+  const { canTurnInto, minAlleyWidthFor, VEHICLE_SPECS } = await import('./vehicle-placement.ts');
+  const pump = VEHICLE_SPECS.pump;
+  assert.ok(canTurnInto(pump, 30, 4).ok, '큰길(30m)에서 4m 골목은 크게 돌아 진입 가능');
+  assert.ok(!canTurnInto(pump, 6, 4).ok, '6m 골목에서 4m 골목으로는 어려움');
+  assert.ok(minAlleyWidthFor(VEHICLE_SPECS.tanker, 6) > minAlleyWidthFor(pump, 6), '물탱크차가 더 넓은 폭 필요');
+  assert.ok(minAlleyWidthFor(VEHICLE_SPECS.ambulance, 6) < minAlleyWidthFor(pump, 6), '구급차는 더 좁아도 됨');
+  assert.ok(minAlleyWidthFor(pump, 6, 2) < minAlleyWidthFor(pump, 6, 0), '모서리가 둥글면 덜 넓어도 됨');
+});
+
+test('골목끼리 꺾는 배치: 들어갈 수 없는 차종은 자원대기소로, 주차 차량은 폭을 줄인다', () => {
+  const site = {
+    road: { name: '오금로51길', widthM: 6, sidewalk: false },
+    approach: { fromRoad: '오금로49길', fromWidthM: 6 },
+    side: 'west' as const,
+    distanceToBuildingM: 15,
+    toEntranceM: 10,
+    curbLengthM: 40,
+    turnaround: false,
+  };
+  const units = [u('송파펌프', 'pump', 300), u('송파탱크', 'tanker', 320), u('송파구급', 'ambulance', 350)];
+  const a = assessPlacement({ site, coordinates: { lat: 37.5, lng: 127.1 }, units, kind: 'truck_staging' }, base);
+  const tank = a.turnChecks.find((t) => t.kind === 'tanker')!;
+  assert.equal(tank.ok, false);
+  assert.ok(a.overflow.includes('송파탱크'));
+  assert.ok(a.turnChecks.find((t) => t.kind === 'ambulance')!.ok);
+  assert.ok(a.warnings.some((w) => /꺾어 들어가기 어려움/.test(w)));
+  const parked = assessPlacement(
+    { site: { ...site, road: { ...site.road, parkedOneSide: true } }, coordinates: { lat: 37.5, lng: 127.1 }, units, kind: 'truck_staging' },
+    base
+  );
+  assert.equal(parked.widthM, 4);
+  assert.ok(parked.turnChecks.find((t) => t.kind === 'pump')!.ok === false, '주차 차량으로 4m가 되면 펌프차도 어려움');
+  assert.ok(parked.warnings.some((w) => /강제처분/.test(w)));
 });
