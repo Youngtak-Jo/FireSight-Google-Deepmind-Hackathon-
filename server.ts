@@ -86,6 +86,19 @@ import {
   type CrewTelemetry,
   type TrackedCrew,
 } from './src/lib/crew-tracking.ts';
+import {
+  callSigns,
+  maskPhone,
+  normalizePhone,
+  phoneAlertFeedId,
+  phoneLocateAlert,
+  searchArea,
+  simulateCarrierFixes,
+  type CarrierFix,
+  type CrewPhone,
+  type DeviceKind,
+  type PhoneLocateState,
+} from './src/lib/phone-locate.ts';
 import { DEMO_CLIP, DEMO_VIDEO_FEEDS, DEMO_VIDEO_SCRIPT, demoFrameSvg } from './src/lib/scene-video-demo.ts';
 import { briefingAlertFields, summarizeClip, CLIP_MAX_FRAMES, mmss, type ClipReview } from './src/lib/clip-review.ts';
 import { execFileSync } from 'node:child_process';
@@ -545,6 +558,210 @@ function startCrewDemo() {
   }, 500);
   crewDirty = true;
   crewTick();
+}
+
+/* ───────────── 휴대전화 번호 위치 조회 (phone-locate.ts) ─────────────
+ * 원래 번호는 서버 저장소(.data/crew-phones.json, git 제외)에만 두고, 화면·공유 상태에는 가린 번호만 보낸다. */
+const PHONE_BOOK_FILE = path.join(DATA_DIR, 'crew-phones.json');
+const LOCATE_EVERY_MS = 30_000;
+/** id → { 번호, 대원 정보 } — 사건이 바뀌어도 대원 명단은 남는다 */
+let phoneBook: Record<string, { phone: string; meta: Omit<CrewPhone, 'fixes' | 'status' | 'lastReport' | 'missingSince' | 'lastLocateAt'> }> = {};
+try {
+  if (fs.existsSync(PHONE_BOOK_FILE)) phoneBook = JSON.parse(fs.readFileSync(PHONE_BOOK_FILE, 'utf8'));
+} catch {
+  phoneBook = {};
+}
+function savePhoneBook() {
+  try {
+    if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
+    fs.writeFileSync(PHONE_BOOK_FILE, JSON.stringify(phoneBook), { mode: 0o600 });
+  } catch (e) {
+    console.warn('[번호 저장 실패]', (e as Error).message);
+  }
+}
+let phoneDemoEnv = { powerOn: true, hybridRegion: false };
+const locateInFlight = new Set<string>();
+
+function phoneState(): PhoneLocateState {
+  if (!incidentState.phoneLocate) {
+    incidentState.phoneLocate = {
+      members: Object.values(phoneBook).map((e) => ({ ...e.meta, status: 'ok' as const, fixes: [] })),
+      hybridRegion: phoneDemoEnv.hybridRegion,
+      updatedAt: new Date().toISOString(),
+    };
+  }
+  return incidentState.phoneLocate;
+}
+function phoneMember(id: string): CrewPhone | undefined {
+  return incidentState.phoneLocate?.members.find((m) => m.id === id);
+}
+
+/** 수색 구역 다시 계산 + 미확인 대원 경보 만들기·갱신 */
+function refreshPhoneAreas(now = Date.now()) {
+  const st = incidentState.phoneLocate;
+  if (!st || !incidentState.building) {
+    incidentState.phoneAreas = null;
+    return;
+  }
+  const { rit, cmd } = callSigns(incidentState);
+  const origin = incidentState.building.coordinates;
+  const areas = st.members.filter((m) => m.status === 'missing' && m.fixes.length).map((m) => searchArea(incidentState.scene, m, origin, rit, cmd, now));
+  incidentState.phoneAreas = areas;
+  const alerts = [...(incidentState.commandAlerts ?? [])];
+  for (const a of areas) {
+    const m = phoneMember(a.memberId)!;
+    const feedId = phoneAlertFeedId(m.id);
+    const idx = alerts.findIndex((x) => x.feedId === feedId && (x.status === 'new' || x.status === 'relayed'));
+    const fresh = phoneLocateAlert(m, a, rit, now);
+    if (idx >= 0) alerts[idx] = { ...alerts[idx], lastSeenAt: fresh.lastSeenAt, location: fresh.location, observed: fresh.observed, command: fresh.command, radio: fresh.radio };
+    else if (!alerts.some((x) => x.feedId === feedId && x.status === 'confirmed')) {
+      alerts.push(fresh);
+      const evt: TimelineEvent = {
+        id: `${TACTICS_EVENT_PREFIX}phone-${fresh.id}`,
+        type: 'team_message',
+        speaker: '휴대전화 위치 조회',
+        speakerRole: 'responder',
+        text: `🆘 ${fresh.title} — ${fresh.location}. ${fresh.observed}. ${fresh.command}${m.demo ? ' [시연]' : ''}`,
+        createdAt: new Date(now).toISOString(),
+        buildingRevision: incidentState.buildingRevision,
+      };
+      incidentState.timeline = upsertTimelineEvent(incidentState.timeline, evt).timeline;
+    }
+  }
+  incidentState.commandAlerts = alerts.slice(-200);
+}
+
+/**
+ * 통신사 측위 요청.
+ *  - 시연 대원: 모의 응답 (공개 측정 평균 기반 가정)
+ *  - 실제 대원: PHONE_LOCATE_GATEWAY_URL 로 연계 (119 위치정보시스템 연계 서버 — 기관 승인 필요). 없으면 '연계 안 됨'
+ */
+async function carrierLocate(m: CrewPhone): Promise<CarrierFix[]> {
+  const now = Date.now();
+  const at = new Date(now).toISOString();
+  if (m.demo && m.demoTruth && incidentState.building) {
+    await new Promise((r) => setTimeout(r, 1200));
+    return simulateCarrierFixes(m.demoTruth, m.device, { setting: m.demoTruth.floor < 0 ? 'underground' : 'indoor', ...phoneDemoEnv }, incidentState.building.coordinates, now, (now / 1000) | 0);
+  }
+  const url = process.env.PHONE_LOCATE_GATEWAY_URL;
+  const phone = phoneBook[m.id]?.phone;
+  if (!url) return [{ method: 'cell', ok: false, reason: '119 위치정보시스템 연계가 설정되지 않음 (PHONE_LOCATE_GATEWAY_URL)', at }];
+  if (!phone) return [{ method: 'cell', ok: false, reason: '저장된 번호 없음', at }];
+  try {
+    const r = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...(process.env.PHONE_LOCATE_GATEWAY_TOKEN ? { Authorization: `Bearer ${process.env.PHONE_LOCATE_GATEWAY_TOKEN}` } : {}) },
+      body: JSON.stringify({ phone, purpose: 'firefighter_rescue', incidentId: incidentState.id }),
+      signal: AbortSignal.timeout(30_000),
+    });
+    const j: any = await r.json();
+    if (!r.ok || !Array.isArray(j?.fixes)) return [{ method: 'cell', ok: false, reason: `연계 서버 오류 (${r.status})`, at }];
+    return j.fixes
+      .filter((f: any) => ['cell', 'gps', 'wifi', 'hybrid'].includes(f?.method))
+      .map((f: any) => ({
+        method: f.method,
+        ok: !!f.ok && Number.isFinite(f.lat) && Number.isFinite(f.lng),
+        reason: typeof f.reason === 'string' ? f.reason.slice(0, 80) : undefined,
+        lat: f.lat,
+        lng: f.lng,
+        accuracyM: Number.isFinite(f.accuracyM) ? f.accuracyM : undefined,
+        floor: Number.isFinite(f.floor) ? Math.round(f.floor) : undefined,
+        at: typeof f.at === 'string' ? f.at : at,
+        responseSec: Number.isFinite(f.responseSec) ? f.responseSec : undefined,
+      }));
+  } catch (e) {
+    return [{ method: 'cell', ok: false, reason: `연계 서버 응답 없음 (${(e as Error).name})`, at }];
+  }
+}
+
+async function locateNow(id: string) {
+  const m = phoneMember(id);
+  if (!m || locateInFlight.has(id)) return;
+  locateInFlight.add(id);
+  try {
+    const fixes = await carrierLocate(m);
+    const cur = phoneMember(id);
+    if (!cur) return;
+    cur.fixes = [...cur.fixes, ...fixes].slice(-30);
+    cur.lastLocateAt = new Date().toISOString();
+    refreshPhoneAreas();
+    incidentState.revision += 1;
+    broadcastCrewState('phone_locate');
+  } finally {
+    locateInFlight.delete(id);
+  }
+}
+
+// 미확인 대원은 30초마다 다시 조회 (위치가 바뀌었는지, 응답이 생겼는지)
+setInterval(() => {
+  const st = incidentState.phoneLocate;
+  if (!st) return;
+  const now = Date.now();
+  for (const m of st.members) if (m.status === 'missing' && (!m.lastLocateAt || now - Date.parse(m.lastLocateAt) >= LOCATE_EVERY_MS)) void locateNow(m.id);
+  if (st.members.some((m) => m.status === 'missing')) {
+    refreshPhoneAreas(now);
+    crewDirty = true;
+  }
+}, 5000).unref();
+
+function startPhoneDemo() {
+  const st = phoneState();
+  stopPhoneDemo();
+  const now = Date.now();
+  const entry = entryPointsFor(incidentState).find((e) => e.id === 'stair-west-1@-1');
+  const base = () => ({ consent: true, assignedFloor: -1, entryLabel: entry?.label, entryX: entry?.x, entryZ: entry?.z, fixes: [] as CarrierFix[], demo: true });
+  st.members.push(
+    {
+      ...base(),
+      id: 'demo-ph-nozzle',
+      unit: '삼성펌프',
+      role: '관창수',
+      maskedPhone: '010-****-0001',
+      carrier: 'KT',
+      device: 'android_domestic',
+      status: 'ok',
+      lastReport: { x: -14, z: -1, floor: -1, label: '한식당 홀 진입', at: new Date(now - 90_000).toISOString() },
+      demoTruth: { x: -12.5, z: -2.5, floor: -1 },
+    },
+    {
+      ...base(),
+      id: 'demo-ph-assist',
+      unit: '삼성펌프',
+      role: '관창보조',
+      maskedPhone: '010-****-0002',
+      carrier: 'SKT',
+      device: 'iphone',
+      status: 'ok',
+      lastReport: { x: -14, z: -1, floor: -1, label: '한식당 홀 진입', at: new Date(now - 90_000).toISOString() },
+      demoTruth: { x: -16, z: 2, floor: -1 },
+    },
+    {
+      ...base(),
+      id: 'demo-ph-rescue',
+      unit: '삼성100',
+      role: '구조대원',
+      maskedPhone: '010-****-0003',
+      carrier: 'LGU+',
+      device: 'android_domestic',
+      status: 'ok',
+      entryLabel: '지하1층 동측 피난계단 2',
+      entryX: 22,
+      entryZ: -12,
+      demoTruth: { x: 12, z: -4, floor: -1 },
+    }
+  );
+  st.hybridRegion = phoneDemoEnv.hybridRegion;
+  crewDirty = true;
+}
+function stopPhoneDemo() {
+  const st = incidentState.phoneLocate;
+  if (!st) return;
+  const ids = new Set(st.members.filter((m) => m.demo).map((m) => phoneAlertFeedId(m.id)));
+  st.members = st.members.filter((m) => !m.demo);
+  incidentState.commandAlerts = (incidentState.commandAlerts ?? []).filter((a) => !ids.has(a.feedId));
+  incidentState.timeline = incidentState.timeline.filter((e) => !(e.id.startsWith(`${TACTICS_EVENT_PREFIX}phone-`) && e.text.includes('[시연]')));
+  refreshPhoneAreas();
+  crewDirty = true;
 }
 
 function startVideoDemo() {
@@ -3104,6 +3321,121 @@ Keep it crisp, scannable, and grounded.`,
       .filter((n): n is os.NetworkInterfaceInfo => !!n && n.family === 'IPv4' && !n.internal)
       .map((n) => n.address);
     res.json({ ips, httpPort: PORT, httpsPort: httpsPortInUse });
+  });
+
+  /* ── 휴대전화 번호 위치 조회 ── */
+  const DEVICES: DeviceKind[] = ['android_domestic', 'iphone', 'other_foreign'];
+  app.post('/api/phone-locate/members', (req, res) => {
+    const b = req.body || {};
+    const phone = typeof b.phone === 'string' ? normalizePhone(b.phone) : null;
+    if (!phone) return void res.status(400).json({ error: '휴대전화 번호(010…)를 확인해 주세요.' });
+    if (typeof b.unit !== 'string' || !b.unit.trim() || typeof b.role !== 'string' || !b.role.trim()) return void res.status(400).json({ error: '소속 차량과 임무를 입력해 주세요.' });
+    if (b.consent !== true) return void res.status(400).json({ error: '본인의 위치 조회 사전 동의가 있어야 등록할 수 있습니다.' });
+    const entry = entryPointsFor(incidentState).find((e) => e.id === b.entryId);
+    const id = `ph-${crypto.randomUUID().replace(/-/g, '').slice(0, 10)}`;
+    const m: CrewPhone = {
+      id,
+      unit: b.unit.trim().slice(0, 20),
+      role: b.role.trim().slice(0, 20),
+      name: typeof b.name === 'string' && b.name.trim() ? b.name.trim().slice(0, 20) : undefined,
+      maskedPhone: maskPhone(phone),
+      carrier: ['SKT', 'KT', 'LGU+', '알뜰폰'].includes(b.carrier) ? b.carrier : '',
+      device: DEVICES.includes(b.device) ? b.device : 'android_domestic',
+      consent: true,
+      assignedFloor: Number.isFinite(b.assignedFloor) ? Math.round(b.assignedFloor) : entry?.floor,
+      entryLabel: entry?.label,
+      entryX: entry?.x,
+      entryZ: entry?.z,
+      status: 'ok',
+      fixes: [],
+    };
+    const { fixes: _f, status: _s, ...meta } = m;
+    phoneBook[id] = { phone, meta };
+    savePhoneBook();
+    phoneState().members.push(m);
+    crewDirty = true;
+    res.json({ ok: true, member: m });
+  });
+
+  app.post('/api/phone-locate/:id/update', (req, res) => {
+    const m = phoneMember(req.params.id);
+    if (!m) return void res.status(404).json({ error: '등록된 대원이 아닙니다.' });
+    const b = req.body || {};
+    if (Number.isFinite(b.assignedFloor)) m.assignedFloor = Math.round(b.assignedFloor);
+    if (typeof b.entryId === 'string') {
+      const e = entryPointsFor(incidentState).find((x) => x.id === b.entryId);
+      if (e) Object.assign(m, { entryLabel: e.label, entryX: e.x, entryZ: e.z, assignedFloor: m.assignedFloor ?? e.floor });
+    }
+    if (b.lastReportRoomId === null) m.lastReport = undefined;
+    else if (typeof b.lastReportRoomId === 'string') {
+      for (const f of incidentState.scene.floors) {
+        const r = f.rooms.find((x) => x.id === b.lastReportRoomId);
+        if (r) m.lastReport = { x: r.bounds.x, z: r.bounds.z, floor: f.level, label: r.name.replace(/\s*\(.*?\)/g, ''), at: new Date().toISOString() };
+      }
+    }
+    if (phoneBook[m.id]) {
+      Object.assign(phoneBook[m.id].meta, { assignedFloor: m.assignedFloor, entryLabel: m.entryLabel, entryX: m.entryX, entryZ: m.entryZ });
+      savePhoneBook();
+    }
+    refreshPhoneAreas();
+    crewDirty = true;
+    res.json({ ok: true, member: m });
+  });
+
+  /** 미확인 지정 → 즉시 위치 조회 + 30초마다 다시 */
+  app.post('/api/phone-locate/:id/missing', (req, res) => {
+    const m = phoneMember(req.params.id);
+    if (!m) return void res.status(404).json({ error: '등록된 대원이 아닙니다.' });
+    const on = req.body?.on !== false;
+    m.status = on ? 'missing' : 'found';
+    m.missingSince = on ? new Date().toISOString() : m.missingSince;
+    if (!on) {
+      const feedId = phoneAlertFeedId(m.id);
+      incidentState.commandAlerts = (incidentState.commandAlerts ?? []).map((a) => (a.feedId === feedId && (a.status === 'new' || a.status === 'relayed') ? { ...a, status: 'confirmed' as const } : a));
+    }
+    refreshPhoneAreas();
+    crewDirty = true;
+    if (on) void locateNow(m.id);
+    res.json({ ok: true });
+  });
+
+  app.post('/api/phone-locate/:id/locate', (req, res) => {
+    if (!phoneMember(req.params.id)) return void res.status(404).json({ error: '등록된 대원이 아닙니다.' });
+    void locateNow(req.params.id);
+    res.json({ ok: true });
+  });
+
+  app.post('/api/phone-locate/:id/remove', (req, res) => {
+    const st = incidentState.phoneLocate;
+    if (st) st.members = st.members.filter((m) => m.id !== req.params.id);
+    delete phoneBook[req.params.id];
+    savePhoneBook();
+    refreshPhoneAreas();
+    crewDirty = true;
+    res.json({ ok: true });
+  });
+
+  app.get('/api/phone-locate/status', (_req, res) => {
+    phoneState();
+    res.json({ gateway: !!process.env.PHONE_LOCATE_GATEWAY_URL, demoEnv: phoneDemoEnv, entryPoints: entryPointsFor(incidentState) });
+  });
+
+  app.post('/api/phone-locate/demo/start', (_req, res) => {
+    if (!incidentState.building) return void res.status(400).json({ error: '사건이 없습니다. 코엑스 데모를 먼저 시작해 주세요.' });
+    startPhoneDemo();
+    res.json({ ok: true });
+  });
+  app.post('/api/phone-locate/demo/stop', (_req, res) => {
+    stopPhoneDemo();
+    res.json({ ok: true });
+  });
+  app.post('/api/phone-locate/demo/env', (req, res) => {
+    if (typeof req.body?.powerOn === 'boolean') phoneDemoEnv.powerOn = req.body.powerOn;
+    if (typeof req.body?.hybridRegion === 'boolean') phoneDemoEnv.hybridRegion = req.body.hybridRegion;
+    if (incidentState.phoneLocate) incidentState.phoneLocate.hybridRegion = phoneDemoEnv.hybridRegion;
+    for (const m of incidentState.phoneLocate?.members ?? []) if (m.demo && m.status === 'missing') void locateNow(m.id);
+    crewDirty = true;
+    res.json({ ok: true, demoEnv: phoneDemoEnv });
   });
 
   /* ── 대원 위치 추적 (개인 휴대전화) ── */
