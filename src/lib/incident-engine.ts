@@ -4,6 +4,7 @@ import type { StagingSite, PlacementAssessment, HydrantState } from './vehicle-p
 import type { TacticsAssessment, TacticsObservations } from './fire-tactics.ts';
 import type { VideoFeed, CommandAlert } from './scene-video.ts';
 import type { CrewTrackingState, CrewTrackingAssessment } from './crew-tracking.ts';
+import type { PhoneLocateState, PhoneSearchArea } from './phone-locate.ts';
 import type { ClipReview } from './clip-review.ts';
 import type { VictimSearchAssessment } from './victim-search.ts';
 
@@ -392,6 +393,10 @@ export interface IncidentState {
   crewTracking?: CrewTrackingState | null;
   /** 대원 상태·RIT 안내 (서버가 1초마다 다시 계산) */
   crewAssessment?: CrewTrackingAssessment | null;
+  /** 휴대전화 번호 위치 조회 (phone-locate.ts) — 번호는 가린 값만 */
+  phoneLocate?: PhoneLocateState | null;
+  /** 미확인 대원별 수색 구역 */
+  phoneAreas?: PhoneSearchArea[] | null;
   callState: {
     active: boolean;
     muted: boolean;

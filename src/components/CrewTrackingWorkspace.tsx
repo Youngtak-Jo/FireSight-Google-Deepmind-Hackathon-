@@ -1,6 +1,7 @@
 import * as React from 'react';
 import { BookOpen, Check, Copy, Footprints, Info, Link2, Play, Radio, Siren, Square, Users } from 'lucide-react';
 import type { IncidentState } from '../lib/incident-engine';
+import { PhoneLocatePanel } from './PhoneLocatePanel';
 import { CREW_STATUS_LABEL, errorBreakdown, isEmergency, searchRadius, type CrewStatus, type RitPlan, type TrackedCrew } from '../lib/crew-tracking';
 
 const floorLabel = (f: number) => (f < 0 ? `지하${-f}층` : `${f}층`);
@@ -261,6 +262,8 @@ export function CrewTrackingWorkspace({ incident, by }: { incident: IncidentStat
     ? info.ips.map((ip) => (info.httpsPort ? `https://${ip}:${info.httpsPort}/crew` : `http://${ip}:${info.httpPort}/crew`))
     : [`${window.location.origin}/crew`];
   const demoOn = members.some((m) => m.demo);
+  const [mode, setMode] = React.useState<'phone' | 'app'>('phone');
+  const missing = (incident.phoneLocate?.members ?? []).filter((m) => m.status === 'missing').length;
   const startDemo = () => fetch('/api/crew/demo/start', { method: 'POST' }).catch(() => undefined);
   const stopDemo = () => fetch('/api/crew/demo/stop', { method: 'POST' }).catch(() => undefined);
 
@@ -275,9 +278,23 @@ export function CrewTrackingWorkspace({ incident, by }: { incident: IncidentStat
               안에 <b className="text-zinc-200">{a?.inside ?? 0}명</b> · 위급 <b className={a?.emergencies ? 'text-fuchsia-300' : 'text-zinc-200'}>{a?.emergencies ?? 0}</b> · 예비 경보 {a?.warnings ?? 0} · 탈출 {a?.exited ?? 0}
             </span>
           </div>
-          <div className="mt-0.5 text-[10.5px] text-zinc-500">진입 대원 개인 휴대폰의 걸음·방향 센서로 위치를 이어 그림 → 움직임 없음·쓰러짐·MAYDAY·통신 두절 시 RIT 진입로·무전 문구 (SOP 100 4.6 · 104 2.4 · 204)</div>
+          <div className="mt-0.5 text-[10.5px] text-zinc-500">
+            {mode === 'phone'
+              ? '미확인 대원의 휴대전화 번호로 통신사 측위(기지국·GPS·와이파이) 조회 → 도면·투입 층·마지막 무전 위치와 겹쳐 RIT 수색 순서 (SOP 104 2.4 · 204)'
+              : '보조 수단: 대원 휴대폰 앱의 걸음·방향 센서로 위치를 이어 그림 → 움직임 없음·쓰러짐·MAYDAY·통신 두절 시 RIT 진입로 (SOP 100 4.6 · 104 2.4 · 204)'}
+          </div>
         </div>
         <div className="flex items-center gap-1.5">
+          <div className="mr-2 flex overflow-hidden rounded-xs border border-zinc-700 text-[11px]">
+            <button type="button" data-testid="crew-mode-phone" onClick={() => setMode('phone')} className={`px-2 py-1 ${mode === 'phone' ? 'bg-fuchsia-500 font-semibold text-zinc-950' : 'text-zinc-300 hover:bg-zinc-800'}`}>
+              번호로 찾기{missing ? ` · 미확인 ${missing}` : ''}
+            </button>
+            <button type="button" data-testid="crew-mode-app" onClick={() => setMode('app')} className={`px-2 py-1 ${mode === 'app' ? 'bg-fuchsia-500 font-semibold text-zinc-950' : 'text-zinc-300 hover:bg-zinc-800'}`}>
+              앱 걸음 추적 (보조)
+            </button>
+          </div>
+          {mode === 'app' && (
+          <>
           <button type="button" onClick={() => setShowLink((v) => !v)} className="inline-flex items-center gap-1 rounded-xs border border-zinc-700 px-2 py-1 text-[11px] text-zinc-200 hover:bg-zinc-800">
             <Link2 className="h-3.5 w-3.5" /> 대원 휴대폰 연결
           </button>
@@ -290,10 +307,12 @@ export function CrewTrackingWorkspace({ incident, by }: { incident: IncidentStat
               <Play className="h-3.5 w-3.5" /> 시연 (진입 대원 3명)
             </button>
           )}
+          </>
+          )}
         </div>
       </div>
 
-      {showLink && (
+      {mode === 'app' && showLink && (
         <div className="border-b border-zinc-800 bg-zinc-900/60 px-3 py-2 text-[11px] text-zinc-300">
           진입 대원 휴대폰(같은 와이파이·핫스팟)에서 열기:{' '}
           {urls.map((u) => (
@@ -306,6 +325,10 @@ export function CrewTrackingWorkspace({ incident, by }: { incident: IncidentStat
       )}
 
       <div className="min-h-0 flex-1 overflow-y-auto p-3">
+        {mode === 'phone' ? (
+          <PhoneLocatePanel incident={incident} by={by} />
+        ) : (
+        <>
         {!members.length ? (
           <div className="rounded-sm border border-dashed border-zinc-700 p-6 text-center text-[12px] text-zinc-400">
             아직 연결된 대원 휴대폰이 없습니다. '대원 휴대폰 연결' 주소를 진입 대원 휴대폰에서 열거나, '시연'을 눌러 보세요.
@@ -455,6 +478,8 @@ export function CrewTrackingWorkspace({ incident, by }: { incident: IncidentStat
             ))}
           </div>
         </details>
+        </>
+        )}
       </div>
     </div>
   );

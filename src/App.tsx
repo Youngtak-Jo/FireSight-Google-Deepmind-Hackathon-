@@ -867,9 +867,9 @@ export default function App() {
                 >
                   <Footprints className="h-3.5 w-3.5 text-fuchsia-300" />
                   대원 위치·RIT
-                  {(incident.crewAssessment?.emergencies ?? 0) > 0 && (
+                  {(incident.crewAssessment?.emergencies ?? 0) + (incident.phoneLocate?.members.filter((m) => m.status === 'missing').length ?? 0) > 0 && (
                     <span className="ml-0.5 animate-pulse rounded-full bg-fuchsia-600 px-1.5 text-[10px] font-bold text-white">
-                      {incident.crewAssessment?.emergencies}
+                      {(incident.crewAssessment?.emergencies ?? 0) + (incident.phoneLocate?.members.filter((m) => m.status === 'missing').length ?? 0)}
                     </span>
                   )}
                 </button>
