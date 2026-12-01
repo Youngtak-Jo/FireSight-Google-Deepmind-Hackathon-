@@ -99,6 +99,7 @@ import {
   type DeviceKind,
   type PhoneLocateState,
 } from './src/lib/phone-locate.ts';
+import { applyToRoster, entryLogText, isDuplicate, parseEntryText, ENTRY_SOURCE_LABEL, type EntryLogItem, type EntrySource, type ParsedEntry } from './src/lib/entry-log.ts';
 import { DEMO_CLIP, DEMO_VIDEO_FEEDS, DEMO_VIDEO_SCRIPT, demoFrameSvg } from './src/lib/scene-video-demo.ts';
 import { briefingAlertFields, summarizeClip, CLIP_MAX_FRAMES, mmss, type ClipReview } from './src/lib/clip-review.ts';
 import { execFileSync } from 'node:child_process';
@@ -708,8 +709,7 @@ function startPhoneDemo() {
   const st = phoneState();
   stopPhoneDemo();
   const now = Date.now();
-  const entry = entryPointsFor(incidentState).find((e) => e.id === 'stair-west-1@-1');
-  const base = () => ({ consent: true, assignedFloor: -1, entryLabel: entry?.label, entryX: entry?.x, entryZ: entry?.z, fixes: [] as CarrierFix[], demo: true });
+  const base = () => ({ consent: true, fixes: [] as CarrierFix[], demo: true });
   st.members.push(
     {
       ...base(),
@@ -720,7 +720,6 @@ function startPhoneDemo() {
       carrier: 'KT',
       device: 'android_domestic',
       status: 'ok',
-      lastReport: { x: -14, z: -1, floor: -1, label: '한식당 홀 진입', at: new Date(now - 90_000).toISOString() },
       demoTruth: { x: -12.5, z: -2.5, floor: -1 },
     },
     {
@@ -732,7 +731,6 @@ function startPhoneDemo() {
       carrier: 'SKT',
       device: 'iphone',
       status: 'ok',
-      lastReport: { x: -14, z: -1, floor: -1, label: '한식당 홀 진입', at: new Date(now - 90_000).toISOString() },
       demoTruth: { x: -16, z: 2, floor: -1 },
     },
     {
@@ -744,12 +742,21 @@ function startPhoneDemo() {
       carrier: 'LGU+',
       device: 'android_domestic',
       status: 'ok',
-      entryLabel: '지하1층 동측 피난계단 2',
-      entryX: 22,
-      entryZ: -12,
       demoTruth: { x: 12, z: -4, floor: -1 },
     }
   );
+  // 통신담당 진입 기록 (직접 기록·네이버웍스·무전) → 명단의 투입 층·진입 지점·마지막 위치가 자동으로 채워짐
+  const seed: Array<[string, EntrySource, number]> = [
+    ['삼성펌프 3명 지하1층 서측 특별피난계단 진입', 'manual', 7 * 60],
+    ['삼성100 4명 지하1층 동측 피난계단 진입', 'naverworks', 6 * 60],
+    ['강남10, 여기는 삼성100. 지하1층 별마당도서관 방면 광장 검색 중', 'radio', 4 * 60],
+    ['강남10, 여기는 삼성펌프. 지하1층 한식당 홀 도착, 주방 쪽 방수 중', 'radio', 90],
+  ];
+  const ctx = entryCtx();
+  for (const [text, source, ago] of seed) {
+    const p = parseEntryText(text, ctx);
+    if (p) addEntry(p, source, text, { at: now - ago * 1000, by: source === 'manual' ? '통신담당' : undefined, auto: source !== 'manual', demo: true });
+  }
   st.hybridRegion = phoneDemoEnv.hybridRegion;
   crewDirty = true;
 }
@@ -758,10 +765,55 @@ function stopPhoneDemo() {
   if (!st) return;
   const ids = new Set(st.members.filter((m) => m.demo).map((m) => phoneAlertFeedId(m.id)));
   st.members = st.members.filter((m) => !m.demo);
+  incidentState.entryLog = (incidentState.entryLog ?? []).filter((e) => !e.demo);
+  incidentState.timeline = incidentState.timeline.filter((e) => !(e.id.startsWith(`${TACTICS_EVENT_PREFIX}entry-`) && e.text.includes('[시연]')));
   incidentState.commandAlerts = (incidentState.commandAlerts ?? []).filter((a) => !ids.has(a.feedId));
   incidentState.timeline = incidentState.timeline.filter((e) => !(e.id.startsWith(`${TACTICS_EVENT_PREFIX}phone-`) && e.text.includes('[시연]')));
   refreshPhoneAreas();
   crewDirty = true;
+}
+
+/* ───────────── 대원군 진입 기록 (entry-log.ts) ───────────── */
+function knownUnits(): string[] {
+  const set = new Set<string>();
+  for (const c of incidentState.scene.stagingCandidates) for (const u of c.units ?? []) set.add(u.callSign);
+  for (const m of incidentState.phoneLocate?.members ?? []) set.add(m.unit);
+  return [...set];
+}
+function entryCtx() {
+  return { scene: incidentState.scene, units: knownUnits(), entryPoints: entryPointsFor(incidentState), commandCall: callSigns(incidentState).cmd };
+}
+/** 기록 추가 → 같은 대원군 휴대전화 명단에 반영. 중복이면 기존 것 반환 */
+function addEntry(p: ParsedEntry, source: EntrySource, text: string, opts: { by?: string; at?: number; auto?: boolean; timeline?: boolean; demo?: boolean } = {}): { item: EntryLogItem; duplicate: boolean } {
+  const at = opts.at ?? Date.now();
+  const log = (incidentState.entryLog ??= []);
+  const dup = isDuplicate(log, p, at);
+  if (dup) return { item: dup, duplicate: true };
+  const item: EntryLogItem = { ...p, id: `entry-${at}-${Math.random().toString(36).slice(2, 7)}`, at: new Date(at).toISOString(), source, text: text.slice(0, 300), recordedBy: opts.by, auto: !!opts.auto, demo: opts.demo };
+  log.push(item);
+  if (log.length > 500) log.splice(0, log.length - 500);
+  applyToRoster(phoneState().members, item);
+  if (opts.timeline !== false) {
+    const evt: TimelineEvent = {
+      id: `${TACTICS_EVENT_PREFIX}entry-${item.id}`,
+      type: 'team_message',
+      speaker: `진입 기록 (${ENTRY_SOURCE_LABEL[source]})`,
+      speakerRole: 'responder',
+      text: `${entryLogText(item)}${item.auto ? ' · 자동 인식' : ''}${opts.demo ? ' [시연]' : ''}`,
+      createdAt: item.at,
+      buildingRevision: incidentState.buildingRevision,
+    };
+    incidentState.timeline = upsertTimelineEvent(incidentState.timeline, evt).timeline;
+  }
+  refreshPhoneAreas();
+  crewDirty = true;
+  return { item, duplicate: false };
+}
+/** 사건 기록 글·네이버웍스 글·무전 받아쓰기에서 자동 인식 (확실할 때만) */
+function autoEntryFromText(text: string, source: EntrySource, by?: string): EntryLogItem | null {
+  const p = parseEntryText(text, entryCtx());
+  if (!p || (p.confidence !== 'high' && p.kind !== 'exit')) return null;
+  return addEntry(p, source, text, { by, auto: true, timeline: source !== 'timeline' }).item;
 }
 
 function startVideoDemo() {
@@ -1833,7 +1885,8 @@ Extraction rules:
 
 async function startServer() {
   const app = express();
-  app.use(express.json({ limit: '15mb' }));
+  // rawBody: 네이버웍스 콜백 서명 확인용
+  app.use(express.json({ limit: '15mb', verify: (req, _res, buf) => ((req as unknown as { rawBody?: Buffer }).rawBody = buf) }));
 
   const server = http.createServer(app);
 
@@ -3323,6 +3376,151 @@ Keep it crisp, scannable, and grounded.`,
     res.json({ ips, httpPort: PORT, httpsPort: httpsPortInUse });
   });
 
+  /* ── 대원군 진입 기록 ── */
+  app.post('/api/entry-log/parse', (req, res) => {
+    const text = typeof req.body?.text === 'string' ? req.body.text.slice(0, 300) : '';
+    res.json({ parsed: parseEntryText(text, entryCtx()), units: knownUnits() });
+  });
+
+  app.post('/api/entry-log', (req, res) => {
+    const b = req.body || {};
+    const by = typeof b.by === 'string' ? b.by.slice(0, 30) : undefined;
+    let p: ParsedEntry | null = null;
+    let text = '';
+    if (typeof b.unit === 'string' && ['enter', 'report', 'exit'].includes(b.kind)) {
+      // 버튼으로 고른 기록
+      const entry = entryPointsFor(incidentState).find((e) => e.id === b.entryId);
+      const room = incidentState.scene.floors.flatMap((f) => f.rooms.map((r) => ({ r, floor: f.level }))).find((x) => x.r.id === b.roomId);
+      p = {
+        unit: b.unit.slice(0, 20),
+        kind: b.kind,
+        voice: 'note',
+        count: Number.isFinite(b.count) && b.count > 0 ? Math.round(b.count) : undefined,
+        floor: room?.floor ?? entry?.floor ?? (Number.isFinite(b.floor) ? Math.round(b.floor) : undefined),
+        confidence: 'high',
+        missing: [],
+      };
+      if (entry) Object.assign(p, { entryId: entry.id, entryLabel: entry.label, entryX: entry.x, entryZ: entry.z, x: entry.x, z: entry.z });
+      if (room) Object.assign(p, { roomId: room.r.id, roomLabel: room.r.name.replace(/\s*\(.*?\)/g, '').trim(), x: room.r.bounds.x, z: room.r.bounds.z });
+      text = typeof b.text === 'string' && b.text.trim() ? b.text.trim() : '';
+    } else if (typeof b.text === 'string' && b.text.trim()) {
+      text = b.text.trim();
+      p = parseEntryText(text, entryCtx());
+    }
+    if (!p) return void res.status(400).json({ error: '대원군(호출명)과 진입·위치·탈출을 알아볼 수 없습니다. 예: 영동펌프 지하1층 서측계단 진입' });
+    const r = addEntry(p, 'manual', text || p.unit, { by });
+    if (!text) r.item.text = entryLogText(r.item).replace(/^\[진입기록 [^\]]+\]\s*/, '');
+    res.json({ ok: true, ...r });
+  });
+
+  app.post('/api/entry-log/:id/confirm', (req, res) => {
+    const it = incidentState.entryLog?.find((x) => x.id === req.params.id);
+    if (!it) return void res.status(404).json({ error: '기록이 없습니다.' });
+    it.auto = false;
+    crewDirty = true;
+    res.json({ ok: true });
+  });
+
+  app.post('/api/entry-log/:id/remove', (req, res) => {
+    incidentState.entryLog = (incidentState.entryLog ?? []).filter((x) => x.id !== req.params.id);
+    incidentState.timeline = incidentState.timeline.filter((e) => e.id !== `${TACTICS_EVENT_PREFIX}entry-${req.params.id}`);
+    // 명단을 남은 기록으로 다시 계산
+    for (const m of phoneState().members) {
+      if (m.demo) continue;
+      const meta = phoneBook[m.id]?.meta;
+      Object.assign(m, { assignedFloor: meta?.assignedFloor, entryLabel: meta?.entryLabel, entryX: meta?.entryX, entryZ: meta?.entryZ, lastReport: undefined });
+    }
+    for (const it of [...incidentState.entryLog].sort((a, b) => Date.parse(a.at) - Date.parse(b.at))) applyToRoster(phoneState().members, it);
+    refreshPhoneAreas();
+    crewDirty = true;
+    res.json({ ok: true });
+  });
+
+  /** 기록 한 줄을 네이버웍스 지휘 메시지방에 올림 — 사람이 버튼을 눌렀을 때만 */
+  app.post('/api/entry-log/:id/naverworks', async (req, res) => {
+    const it = incidentState.entryLog?.find((x) => x.id === req.params.id);
+    if (!it) return void res.status(404).json({ error: '기록이 없습니다.' });
+    const text = entryLogText(it, typeof req.body?.by === 'string' ? req.body.by.slice(0, 30) : undefined);
+    let cfg = null;
+    try {
+      cfg = loadNaverWorksConfig();
+    } catch {
+      cfg = null;
+    }
+    if (!cfg) return void res.status(400).json({ error: '네이버웍스 Bot 설정이 없습니다. 아래 글을 복사해 메시지방에 붙여넣어 주세요.', text });
+    try {
+      await sendChannelText(cfg, text);
+      it.postedToNaverWorks = new Date().toISOString();
+      crewDirty = true;
+      res.json({ ok: true, text });
+    } catch (err) {
+      res.status(502).json({ error: err instanceof Error ? err.message : '네이버웍스 전송 실패', text });
+    }
+  });
+
+  /** 무전 녹음 파일 → 받아쓰기 → 진입·위치·탈출 후보 (사람이 확인 후 기록) */
+  app.post('/api/entry-log/radio-audio', async (req, res) => {
+    const { audioBase64, mimeType } = req.body || {};
+    if (typeof audioBase64 !== 'string' || !audioBase64) return void res.status(400).json({ error: '녹음 파일이 없습니다.' });
+    const ai = getGeminiClient();
+    if (!ai) return void res.status(503).json({ error: 'Gemini 키가 서버에 설정되지 않아 받아쓰기를 할 수 없습니다.' });
+    try {
+      const response = await ai.models.generateContent({
+        model: 'gemini-3.5-transcribe',
+        contents: {
+          parts: [
+            { inlineData: { mimeType: typeof mimeType === 'string' ? mimeType : 'audio/wav', data: audioBase64 } },
+            {
+              text:
+                '한국 소방 무전 녹음입니다. 들리는 그대로 한국어로 받아쓰세요. 교신 한 번마다 한 줄로 쓰고, 호출명(예: 강남10, 삼성펌프, 삼성100)과 층·계단·장소 이름은 정확히 적으세요. 받아쓴 글만 출력하세요.',
+            },
+          ],
+        },
+      });
+      const transcript = (response.text ?? '').trim();
+      const ctx = entryCtx();
+      const candidates = transcript
+        .split(/\n+/)
+        .map((line) => line.trim())
+        .filter(Boolean)
+        .map((line) => ({ line, parsed: parseEntryText(line, ctx) }))
+        .filter((c) => c.parsed);
+      res.json({ transcript, candidates });
+    } catch (err) {
+      res.status(500).json({ error: err instanceof Error ? err.message : '받아쓰기 실패' });
+    }
+  });
+
+  /** 무전 받아쓰기 후보 중 사람이 고른 줄 기록 */
+  app.post('/api/entry-log/from-radio', (req, res) => {
+    const line = typeof req.body?.line === 'string' ? req.body.line.slice(0, 300) : '';
+    const p = parseEntryText(line, entryCtx());
+    if (!p) return void res.status(400).json({ error: '기록으로 바꿀 수 없는 줄입니다.' });
+    res.json({ ok: true, ...addEntry(p, 'radio', line, { by: typeof req.body?.by === 'string' ? req.body.by.slice(0, 30) : undefined }) });
+  });
+
+  /**
+   * 네이버웍스 Bot 콜백 — 지휘 메시지방에 올라온 글을 받아 진입 기록으로 (Bot을 메시지방에 초대해야 함).
+   * 서명(X-WORKS-Signature) = Bot Secret으로 본문을 HMAC-SHA256 → base64. 다르면 버린다.
+   */
+  app.post('/api/naverworks/callback', (req, res) => {
+    const secret = process.env.NAVERWORKS_BOT_SECRET;
+    if (!secret) return void res.status(503).json({ error: 'NAVERWORKS_BOT_SECRET 미설정' });
+    const raw = (req as unknown as { rawBody?: Buffer }).rawBody;
+    const sig = req.get('x-works-signature') ?? '';
+    const expected = raw ? crypto.createHmac('sha256', secret).update(raw).digest('base64') : '';
+    const ok = !!raw && sig.length === expected.length && crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(expected));
+    if (!ok) return void res.status(401).end();
+    res.status(200).end();
+    const b = req.body || {};
+    if (b.type !== 'message' || b.content?.type !== 'text' || typeof b.content?.text !== 'string') return;
+    const allowed = process.env.NAVERWORKS_CHANNEL_ID;
+    if (allowed && b.source?.channelId && b.source.channelId !== allowed) return;
+    const text: string = b.content.text;
+    if (text.startsWith('[진입기록')) return; // 우리가 올린 글이 되돌아온 것
+    autoEntryFromText(text, 'naverworks');
+  });
+
   /* ── 휴대전화 번호 위치 조회 ── */
   const DEVICES: DeviceKind[] = ['android_domestic', 'iphone', 'other_foreign'];
   app.post('/api/phone-locate/members', (req, res) => {
@@ -3821,6 +4019,8 @@ Keep it crisp, scannable, and grounded.`,
 
     const result = upsertTimelineEvent(incidentState.timeline, evt);
     incidentState.timeline = result.timeline;
+    // "영동펌프 지하1층 서측계단 진입" 같은 글이면 진입 기록에도 (확실할 때만)
+    if (!result.isDuplicate && incidentState.building) autoEntryFromText(evt.text, 'timeline', evt.speaker);
     incidentState.revision += 1;
     broadcastStateUpdate('team_message');
 

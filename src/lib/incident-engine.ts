@@ -5,6 +5,7 @@ import type { TacticsAssessment, TacticsObservations } from './fire-tactics.ts';
 import type { VideoFeed, CommandAlert } from './scene-video.ts';
 import type { CrewTrackingState, CrewTrackingAssessment } from './crew-tracking.ts';
 import type { PhoneLocateState, PhoneSearchArea } from './phone-locate.ts';
+import type { EntryLogItem } from './entry-log.ts';
 import type { ClipReview } from './clip-review.ts';
 import type { VictimSearchAssessment } from './victim-search.ts';
 
@@ -397,6 +398,8 @@ export interface IncidentState {
   phoneLocate?: PhoneLocateState | null;
   /** 미확인 대원별 수색 구역 */
   phoneAreas?: PhoneSearchArea[] | null;
+  /** 대원군 진입 기록 (entry-log.ts, SOP 201 3.7) */
+  entryLog?: EntryLogItem[] | null;
   callState: {
     active: boolean;
     muted: boolean;
