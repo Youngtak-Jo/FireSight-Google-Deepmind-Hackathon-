@@ -109,3 +109,12 @@ test('마지막 무전 보고 위치를 함께 쓰면 실제 방 확률이 올�
   const p = (a: typeof base) => a.rooms.find((r) => r.roomId === 'b1-dining')?.p ?? 0;
   assert.ok(p(withRep) > p(base), `${p(withRep)} vs ${p(base)}`);
 });
+
+test('수색 순서는 넓이당 확률 순 (작은 방에 몰린 확률을 먼저)', () => {
+  const s = createCoexIncidentState();
+  const o = s.building!.coordinates;
+  const fixes = simulateCarrierFixes({ x: -12.5, z: -2.5, floor: -1 }, 'android_domestic', { setting: 'underground', powerOn: true, hybridRegion: false }, o, NOW, 77);
+  const a = searchArea(s.scene, member({ fixes }), o, 'R', 'C', NOW);
+  for (let i = 1; i < a.rooms.length; i++) assert.ok(a.rooms[i - 1].density >= a.rooms[i].density);
+  assert.ok(a.rooms.every((r) => Math.abs(r.density - r.p / r.areaM2) < 1e-12));
+});

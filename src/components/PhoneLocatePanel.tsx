@@ -1,6 +1,7 @@
 import * as React from 'react';
 import { BookOpen, Check, Copy, Info, Phone, Play, Plus, Radio, Search, Square, UserX } from 'lucide-react';
 import type { IncidentState } from '../lib/incident-engine';
+import { EntryLogPanel } from './EntryLogPanel';
 import type { CrewEntryPoint } from '../lib/crew-tracking';
 import { DEVICE_LABEL, METHOD_LABEL, fixesToLocal, type CrewPhone, type DeviceKind, type PhoneSearchArea } from '../lib/phone-locate';
 
@@ -60,7 +61,8 @@ function AreaMap({ incident, m, area }: { incident: IncidentState; m: CrewPhone;
   const X = (x: number) => (x - minX) * k;
   const Z = (z: number) => (z - minZ) * k;
   const pOf = (id: string) => area.rooms.find((r) => r.roomId === id)?.p ?? 0;
-  const maxP = Math.max(0.0001, ...area.rooms.map((r) => r.p));
+  const maxD = Math.max(1e-9, ...area.rooms.map((r) => r.density));
+  const dOf = (id: string) => area.rooms.find((r) => r.roomId === id)?.density ?? 0;
   const rank = (id: string) => area.rooms.findIndex((r) => r.roomId === id);
   return (
     <svg viewBox={`0 0 ${W} ${H}`} className="w-full rounded-sm border border-zinc-800 bg-zinc-950" data-testid="phone-area-map">
@@ -79,7 +81,7 @@ function AreaMap({ incident, m, area }: { incident: IncidentState; m: CrewPhone;
           const i = rank(r.id);
           return (
             <g key={r.id}>
-              <rect x={x} y={y} width={w} height={h} fill={p > 0 ? '#d946ef' : '#27272a'} fillOpacity={p > 0 ? 0.08 + 0.55 * (p / maxP) : 0.5} stroke="#52525b" />
+              <rect x={x} y={y} width={w} height={h} fill={p > 0 ? '#d946ef' : '#27272a'} fillOpacity={p > 0 ? 0.08 + 0.55 * (dOf(r.id) / maxD) : 0.5} stroke="#52525b" />
               <text x={x + 4} y={y + 11} fontSize={9.5} fill="#d4d4d8">
                 {short(r.name).slice(0, w > 110 ? 18 : 7)}
               </text>
@@ -127,7 +129,7 @@ function AreaMap({ incident, m, area }: { incident: IncidentState; m: CrewPhone;
         )}
       </g>
       <text x={W - 6} y={H - 6} textAnchor="end" fontSize={9} fill="#71717a">
-        ↑ 북 · 점선 원 = 통신사 방식별 오차 · 분홍 원 = 수색 반경(95%) · 색이 진할수록 확률 높음
+        ↑ 북 · 점선 원 = 통신사 방식별 오차 · 분홍 원 = 수색 반경(95%) · 색이 진할수록 먼저 수색
       </text>
     </svg>
   );
@@ -178,7 +180,7 @@ function AreaCard({ incident, m, area, by }: { incident: IncidentState; m: CrewP
           </div>
           <div className="rounded-xs bg-zinc-900/70 p-1.5">
             <div className="text-[9.5px] text-zinc-500">
-              {floorLabel(area.floor)} — 층 근거: {area.floorBasis}
+              {floorLabel(area.floor)} 수색 순서 (넓이당 확률이 큰 곳부터) — 층 근거: {area.floorBasis}
             </div>
             <ol className="mt-0.5 space-y-0.5">
               {area.rooms.slice(0, 4).map((r, i) => (
@@ -189,6 +191,7 @@ function AreaCard({ incident, m, area, by }: { incident: IncidentState; m: CrewP
                     <span className="block h-full bg-fuchsia-400" style={{ width: `${Math.round(r.p * 100)}%` }} />
                   </span>
                   <b className="w-8 text-right text-zinc-100">{Math.round(r.p * 100)}%</b>
+                  <span className="w-12 text-right text-[9.5px] text-zinc-500">{Math.round(r.areaM2)} m²</span>
                 </li>
               ))}
             </ol>
@@ -357,6 +360,8 @@ export function PhoneLocatePanel({ incident, by }: { incident: IncidentState; by
         </div>
       )}
 
+      <EntryLogPanel incident={incident} by={by} entries={entries} />
+
       <div className="overflow-x-auto rounded-sm border border-zinc-800">
         <table className="w-full min-w-[640px] text-left text-[11px]">
           <thead className="bg-zinc-900 text-[10px] text-zinc-500">
@@ -364,7 +369,7 @@ export function PhoneLocatePanel({ incident, by }: { incident: IncidentState; by
               <th className="px-1.5 py-1 font-normal">대원</th>
               <th className="px-1.5 py-1 font-normal">번호 · 기기</th>
               <th className="px-1.5 py-1 font-normal">투입 층 · 진입</th>
-              <th className="px-1.5 py-1 font-normal">마지막 무전 위치</th>
+              <th className="px-1.5 py-1 font-normal">마지막 보고 위치 (진입 기록에서 자동)</th>
               <th className="px-1.5 py-1 font-normal" />
             </tr>
           </thead>

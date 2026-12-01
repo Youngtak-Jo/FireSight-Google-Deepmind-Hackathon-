@@ -158,6 +158,10 @@ export interface RoomProbability {
   name: string;
   floor: number;
   p: number;
+  /** 방 넓이 (m²) */
+  areaM2: number;
+  /** 넓이당 확률 — 수색 순서 기준 (같은 시간에 찾을 확률이 높은 곳부터: 수색 이론) */
+  density: number;
   cx: number;
   cz: number;
 }
@@ -236,9 +240,9 @@ export function searchArea(scene: SceneSpec, m: CrewPhone, origin: { lat: number
     };
   }
   const sigma = fused.r68M * SIGMA_PER_ACC;
-  // 마지막 무전 보고 위치: 보고 뒤 기어서 움직였을 수 있는 거리(0.2 m/s, 최대 5분)만큼 넓힌 사전 확률
+  // 마지막 무전 보고 위치: 보고 뒤 짙은 연기 속에서 움직였을 수 있는 거리(0.15 m/s, 최대 5분)만큼 넓힌 사전 확률
   const rep = m.lastReport && m.lastReport.floor === floor ? m.lastReport : null;
-  const repSigma = rep ? 5 + 0.2 * Math.min(300, Math.max(0, (now - Date.parse(rep.at)) / 1000)) : 0;
+  const repSigma = rep ? 5 + 0.15 * Math.min(300, Math.max(0, (now - Date.parse(rep.at)) / 1000)) : 0;
   // 격자 1 m — 원 안에서 도면 칸마다 가중
   const R = fused.r95M;
   const acc = new Map<string, number>();
@@ -250,7 +254,7 @@ export function searchArea(scene: SceneSpec, m: CrewPhone, origin: { lat: number
       const d2 = (x - fused.x) ** 2 + (z - fused.z) ** 2;
       if (d2 > R * R) continue;
       let w = Math.exp(-d2 / (2 * sigma * sigma));
-      if (rep) w *= 0.25 + Math.exp(-((x - rep.x) ** 2 + (z - rep.z) ** 2) / (2 * repSigma * repSigma));
+      if (rep) w *= 0.1 + Math.exp(-((x - rep.x) ** 2 + (z - rep.z) ** 2) / (2 * repSigma * repSigma));
       total += w;
       const hits = rooms.filter((r) => inRoom(r, x, z));
       if (!hits.length) continue;
@@ -264,9 +268,12 @@ export function searchArea(scene: SceneSpec, m: CrewPhone, origin: { lat: number
   const roomsP: RoomProbability[] = [...acc.entries()]
     .map(([id, w]) => {
       const r = rooms.find((rr) => rr.id === id)!;
-      return { roomId: id, name: r.name, floor, p: inside > 0 ? w / inside : 0, cx: r.bounds.x, cz: r.bounds.z };
+      const p = inside > 0 ? w / inside : 0;
+      const areaM2 = r.bounds.width * r.bounds.depth;
+      return { roomId: id, name: r.name, floor, p, areaM2, density: p / Math.max(1, areaM2), cx: r.bounds.x, cz: r.bounds.z };
     })
-    .sort((a, b) => b.p - a.p);
+    // 수색 순서: 확률이 큰 방이 아니라 '넓이당 확률'이 큰 방부터 (작은 방에 몰린 확률을 먼저 확인)
+    .sort((a, b) => b.density - a.density);
   const outsideShare = total > 0 ? 1 - inside / total : 1;
   if (outsideShare > 0.5) notes.push('통신사 원의 절반 넘게 이 도면(모델링된 구역) 밖입니다 — 다른 구역·건물 밖일 수도 있으니 출입구 주변도 확인.');
   if (!local.some((f) => f.method === 'gps')) notes.push('GPS 응답 없음 (실내·지하는 보통 안 잡힘).');
@@ -296,7 +303,7 @@ export function searchArea(scene: SceneSpec, m: CrewPhone, origin: { lat: number
   const ageSec = last ? Math.round((now - last) / 1000) : null;
   const radio =
     `${ritUnit}, 여기는 ${commandCall}. 대원 미확인 — ${m.unit} ${m.role}${m.name ? ` ${m.name}` : ''}. ` +
-    `휴대전화 위치 ${floorLabel(floor)}${floorFix ? '' : '(투입 층 기준)'} ${roomText || '도면 밖'}, 수색 반경 약 ${Math.round(fused.r95M)} m. ` +
+    `휴대전화 위치 ${floorLabel(floor)}${floorFix ? '' : '(투입 층 기준)'}, 수색 순서 ${roomText || '도면 밖'}, 수색 반경 약 ${Math.round(fused.r95M)} m. ` +
     `${m.entryLabel ? `진입 지점 ${m.entryLabel}에서 ${entryDirection}쪽 약 ${entryDistanceM} m. ` : ''}` +
     `1순위부터 수색, 진입 전 공기호흡기 잔량 확인. 이상.`;
   return {
