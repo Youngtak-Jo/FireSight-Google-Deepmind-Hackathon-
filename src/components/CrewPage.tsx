@@ -365,7 +365,7 @@ export function CrewPage() {
   return (
     <div className={`min-h-screen p-4 text-zinc-100 ${stillWarn ? 'animate-pulse bg-red-900' : 'bg-zinc-950'}`}>
       <header className="mb-3 flex items-center gap-2">
-        <Footprints className="h-6 w-6 text-fuchsia-400" />
+        <Footprints className="h-6 w-6 text-red-400" />
         <div>
           <h1 className="text-lg font-bold">대원 위치 추적</h1>
           <p className="text-xs text-zinc-400">{building ?? '현장'} · RIT 구조용</p>
@@ -394,7 +394,7 @@ export function CrewPage() {
             임무
             <div className="mt-1 grid grid-cols-3 gap-1.5">
               {ROLES.map((r) => (
-                <button key={r} type="button" onClick={() => setRole(r)} className={`rounded-md border py-2.5 text-base ${r === role ? 'border-fuchsia-400 bg-fuchsia-500/20' : 'border-zinc-700'}`}>
+                <button key={r} type="button" onClick={() => setRole(r)} className={`rounded-md border py-2.5 text-base ${r === role ? 'border-red-400 bg-red-500/20' : 'border-zinc-700'}`}>
                   {r}
                 </button>
               ))}
@@ -408,14 +408,14 @@ export function CrewPage() {
             휴대폰 넣는 위치
             <div className="mt-1 space-y-1.5">
               {(Object.keys(MOUNT_LABEL) as Mount[]).map((k) => (
-                <button key={k} type="button" onClick={() => setMount(k)} className={`w-full rounded-md border p-2.5 text-left text-base ${k === mount ? 'border-fuchsia-400 bg-fuchsia-500/20' : 'border-zinc-700'}`}>
+                <button key={k} type="button" onClick={() => setMount(k)} className={`w-full rounded-md border p-2.5 text-left text-base ${k === mount ? 'border-red-400 bg-red-500/20' : 'border-zinc-700'}`}>
                   {MOUNT_LABEL[k]}
                 </button>
               ))}
             </div>
             <p className="mt-1 text-xs text-zinc-400">방화복 안쪽 가슴 주머니에 세워 넣는 것을 권장합니다. 걷는 방향 = 휴대폰 앞쪽.</p>
           </div>
-          <button type="button" onClick={register} className={`${big} bg-fuchsia-600`}>
+          <button type="button" onClick={register} className={`${big} bg-red-600`}>
             센서 허용 · 등록
           </button>
         </div>
@@ -452,7 +452,7 @@ export function CrewPage() {
           <div className="rounded-lg border border-zinc-700 bg-zinc-900 p-3">
             <div className="text-sm text-zinc-400">{STATUS_TEXT[server?.status ?? 'active'] ?? server?.status}</div>
             <div className="mt-1 flex items-baseline gap-2">
-              <MapPin className="h-5 w-5 text-fuchsia-400" />
+              <MapPin className="h-5 w-5 text-red-400" />
               <span className="text-2xl font-bold">{server ? floorLabel(server.floor) : '—'}</span>
               <span className="text-lg">{server?.place ?? ''}</span>
             </div>

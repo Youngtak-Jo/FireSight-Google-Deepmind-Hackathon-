@@ -18,6 +18,8 @@ import {
 import type { IncidentState, StagingCandidate, NearbyFireStation } from '../lib/incident-engine';
 import { windFromToKo, degToKo, STAGING_STATUS_KO, PLACED_BY_KO } from '../lib/ko-terms';
 import { PlacementDetail, VerdictBadge, type StagingSitePatch } from './PlacementPanel';
+import { DispatchRoster } from './DispatchRoster';
+import { VehicleArt } from './VehicleArt';
 
 export function MapWorkspace({
   incident,
@@ -609,6 +611,14 @@ export function MapWorkspace({
             ))}
           </div>
 
+          {/* 출동대 편성표 (차량 그림) */}
+          <details open className="pt-1 border-t border-zinc-800/80">
+            <summary className="cursor-pointer text-[11px] font-bold text-zinc-200">출동대 편성표</summary>
+            <div className="mt-1">
+              <DispatchRoster incident={incident} compact />
+            </div>
+          </details>
+
           {/* Staging Candidates */}
           <div className="space-y-1 pt-1 border-t border-zinc-800/80">
             <div className="font-mono text-[10px] uppercase text-zinc-400">
@@ -651,8 +661,9 @@ export function MapWorkspace({
                 {stg.units && stg.units.length > 0 && (
                   <ul className="space-y-0.5">
                     {stg.units.map((un) => (
-                      <li key={un.callSign} className="flex items-baseline justify-between gap-2 text-[10px]">
-                        <span className="min-w-0">
+                      <li key={un.callSign} className="flex items-center justify-between gap-2 text-[10px]">
+                        <VehicleArt kind={un.kind} width={40} className="shrink-0" />
+                        <span className="min-w-0 flex-1">
                           <span
                             className={`font-semibold ${
                               un.kind === 'pump' || un.kind === 'tanker'

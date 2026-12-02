@@ -17,6 +17,8 @@ import {
   Swords,
   Video,
   Footprints,
+  Moon,
+  Sun,
 } from 'lucide-react';
 import { ConversationTimeline } from './components/ConversationTimeline';
 import { ThreeSceneWorkspace, type Selected3DElement } from './components/ThreeSceneWorkspace';
@@ -25,6 +27,7 @@ import { MdtWorkspace } from './components/MdtWorkspace';
 import { TacticsWorkspace } from './components/TacticsWorkspace';
 import { VideoCommandWorkspace } from './components/VideoCommandWorkspace';
 import { CrewTrackingWorkspace } from './components/CrewTrackingWorkspace';
+import { VehicleArt } from './components/VehicleArt';
 import { BuildingReferenceView } from './components/BuildingReferenceView';
 import { CallerPerspectiveView } from './components/CallerPerspectiveView';
 import { Kr119IntakeChecklist } from './components/Kr119IntakeChecklist';
@@ -391,6 +394,22 @@ export default function App() {
     []
   );
 
+  // A안 '119 레드' 주간 화면이 기본, 지휘차 안 야간에는 어두운 화면
+  const [dayMode, setDayMode] = React.useState<boolean>(() => {
+    try {
+      return localStorage.getItem('firesight-theme') !== 'night';
+    } catch {
+      return true;
+    }
+  });
+  React.useEffect(() => {
+    try {
+      localStorage.setItem('firesight-theme', dayMode ? 'day' : 'night');
+    } catch {
+      /* 저장 못 함 */
+    }
+  }, [dayMode]);
+
   if (!incident) {
     return (
       <div className="flex h-screen w-screen items-center justify-center bg-zinc-950 text-zinc-300">
@@ -408,19 +427,27 @@ export default function App() {
     : incident.callState.muted;
 
   return (
-    <div className="flex h-screen w-screen flex-col overflow-hidden bg-zinc-950 text-zinc-100">
+    <div className={`flex h-screen w-screen flex-col overflow-hidden bg-zinc-950 text-zinc-100 ${dayMode ? 'theme-119' : ''}`}>
       {/* Compact Application Header */}
       <header
         data-testid="firesight-header"
-        className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-800 bg-zinc-950 px-3.5 py-2"
+        className={`hdr-119 flex flex-wrap items-center justify-between gap-2 px-3.5 py-2 ${
+          dayMode ? 'border-b-4 border-[#f5c518] bg-[#d7261e]' : 'border-b border-zinc-800 bg-zinc-950'
+        }`}
       >
         {/* Left: Brand & Incident Identity */}
         <div className="flex items-center gap-2.5 min-w-0 flex-1">
           <div className="flex items-center gap-1.5 shrink-0">
-            <div className="flex h-7 w-7 items-center justify-center rounded-md border border-amber-500/40 bg-amber-500/15">
-              <Flame className="h-4 w-4 text-amber-400" />
-            </div>
-            <span className="text-sm font-bold tracking-tight text-zinc-100">FireSight</span>
+            <span
+              aria-hidden="true"
+              className={`flex h-7 items-center rounded-md px-1.5 text-[13px] font-black tracking-tight ${dayMode ? 'bg-white text-[#d7261e]' : 'bg-[#d7261e] text-white'}`}
+            >
+              119
+            </span>
+            <span className="leading-tight">
+              <span className="block text-sm font-bold tracking-tight text-zinc-50">FireSight</span>
+              <span className="block text-[10px] text-zinc-300">현장지휘 보조</span>
+            </span>
           </div>
 
           <div className="h-4 w-px bg-zinc-800 hidden sm:block shrink-0" />
@@ -576,7 +603,7 @@ export default function App() {
                 type="button"
                 onClick={() => setShareDialogOpen(true)}
                 data-testid="share-incident-btn"
-                className="inline-flex items-center gap-1.5 rounded-md border border-amber-500/50 bg-amber-500 px-3 py-1.5 text-xs font-semibold text-zinc-950 shadow-xs hover:bg-amber-400"
+                className="inline-flex items-center gap-1.5 rounded-md border border-amber-500/50 bg-amber-500 px-3 py-1.5 text-xs font-semibold text-black shadow-xs hover:bg-amber-400"
               >
                 <Share2 className="h-3.5 w-3.5" />
                 사건 공유
@@ -584,6 +611,16 @@ export default function App() {
             </>
           )}
         </div>
+        <button
+          type="button"
+          onClick={() => setDayMode((v) => !v)}
+          data-testid="theme-toggle"
+          title={dayMode ? '야간 화면 (지휘차 안 눈부심 줄이기)' : '주간 화면'}
+          className="inline-flex items-center gap-1 rounded-md border border-zinc-700 bg-zinc-900 px-2 py-1 text-[11px] font-medium text-zinc-100 hover:bg-zinc-800"
+        >
+          {dayMode ? <Moon className="h-3.5 w-3.5" /> : <Sun className="h-3.5 w-3.5" />}
+          {dayMode ? '야간' : '주간'}
+        </button>
       </header>
 
       {/* Responder Sub-Toolbar when in Responder Perspective */}
@@ -629,7 +666,7 @@ export default function App() {
               onClick={() => setMobileTab('3d')}
               className={`flex-1 inline-flex items-center justify-center gap-1 rounded-sm py-1 text-xs font-medium ${
                 mobileTab === '3d'
-                  ? 'bg-amber-500 text-zinc-950 font-semibold'
+                  ? 'bg-amber-500 text-black font-semibold'
                   : 'text-zinc-400'
               }`}
             >
@@ -641,7 +678,7 @@ export default function App() {
               onClick={() => setMobileTab('building')}
               className={`flex-1 inline-flex items-center justify-center gap-1 rounded-sm py-1 text-xs font-medium ${
                 mobileTab === 'building'
-                  ? 'bg-emerald-500 text-zinc-950 font-semibold'
+                  ? 'bg-emerald-500 text-black font-semibold'
                   : 'text-zinc-400'
               }`}
             >
@@ -653,7 +690,7 @@ export default function App() {
               onClick={() => setMobileTab('map')}
               className={`flex-1 inline-flex items-center justify-center gap-1 rounded-sm py-1 text-xs font-medium ${
                 mobileTab === 'map'
-                  ? 'bg-sky-500 text-zinc-950 font-semibold'
+                  ? 'bg-sky-500 text-black font-semibold'
                   : 'text-zinc-400'
               }`}
             >
@@ -676,7 +713,7 @@ export default function App() {
               onClick={() => setMobileTab('tactics')}
               data-testid="mobile-tab-tactics"
               className={`flex-1 inline-flex items-center justify-center gap-1 rounded-sm py-1 text-xs font-medium ${
-                mobileTab === 'tactics' ? 'bg-orange-500 text-zinc-950 font-semibold' : 'text-zinc-400'
+                mobileTab === 'tactics' ? 'bg-orange-500 text-black font-semibold' : 'text-zinc-400'
               }`}
             >
               <Swords className="h-3.5 w-3.5" />
@@ -687,7 +724,7 @@ export default function App() {
               onClick={() => setMobileTab('video')}
               data-testid="mobile-tab-video"
               className={`flex-1 inline-flex items-center justify-center gap-1 rounded-sm py-1 text-xs font-medium ${
-                mobileTab === 'video' ? 'bg-sky-500 text-zinc-950 font-semibold' : 'text-zinc-400'
+                mobileTab === 'video' ? 'bg-sky-500 text-black font-semibold' : 'text-zinc-400'
               }`}
             >
               <Video className="h-3.5 w-3.5" />
@@ -698,7 +735,7 @@ export default function App() {
               onClick={() => setMobileTab('crew')}
               data-testid="mobile-tab-crew"
               className={`flex-1 inline-flex items-center justify-center gap-1 rounded-sm py-1 text-xs font-medium ${
-                mobileTab === 'crew' ? 'bg-fuchsia-500 text-zinc-950 font-semibold' : (incident.crewAssessment?.emergencies ? 'text-fuchsia-300 animate-pulse' : 'text-zinc-400')
+                mobileTab === 'crew' ? 'bg-red-500 text-black font-semibold' : (incident.crewAssessment?.emergencies ? 'text-red-300 animate-pulse' : 'text-zinc-400')
               }`}
             >
               <Footprints className="h-3.5 w-3.5" />
@@ -792,7 +829,7 @@ export default function App() {
                       : 'bg-zinc-900 text-zinc-300 hover:bg-zinc-800'
                   }`}
                 >
-                  <MapIcon className="h-3.5 w-3.5 text-sky-400" />
+                  <VehicleArt kind="command" width={30} className="shrink-0" />
                   지도·출동 경로
                 </button>
                 <button
@@ -818,7 +855,7 @@ export default function App() {
                       : 'bg-zinc-900 text-zinc-300 hover:bg-zinc-800'
                   }`}
                 >
-                  <Siren className="h-3.5 w-3.5 text-red-400" />
+                  <VehicleArt kind="pump" width={30} className="shrink-0" />
                   MDT 긴급 경로
                 </button>
                 <button
@@ -827,7 +864,7 @@ export default function App() {
                   data-testid="workspace-mode-tactics"
                   className={`inline-flex items-center gap-1.5 rounded-sm px-2.5 py-1 text-xs font-medium transition ${
                     workspaceMode === 'tactics'
-                      ? 'bg-orange-500 text-zinc-950 font-semibold'
+                      ? 'bg-orange-500 text-black font-semibold'
                       : 'bg-zinc-900 text-zinc-300 hover:bg-zinc-800'
                   }`}
                 >
@@ -843,7 +880,7 @@ export default function App() {
                   data-testid="workspace-mode-video"
                   className={`inline-flex items-center gap-1.5 rounded-sm px-2.5 py-1 text-xs font-medium transition ${
                     workspaceMode === 'video'
-                      ? 'bg-sky-500 text-zinc-950 font-semibold'
+                      ? 'bg-sky-500 text-black font-semibold'
                       : 'bg-zinc-900 text-zinc-300 hover:bg-zinc-800'
                   }`}
                 >
@@ -861,14 +898,14 @@ export default function App() {
                   data-testid="workspace-mode-crew"
                   className={`inline-flex items-center gap-1.5 rounded-sm px-2.5 py-1 text-xs font-medium transition ${
                     workspaceMode === 'crew'
-                      ? 'bg-fuchsia-500 text-zinc-950 font-semibold'
+                      ? 'bg-red-500 text-black font-semibold'
                       : 'bg-zinc-900 text-zinc-300 hover:bg-zinc-800'
                   }`}
                 >
-                  <Footprints className="h-3.5 w-3.5 text-fuchsia-300" />
+                  <VehicleArt kind="rescue" width={30} className="shrink-0" />
                   대원 위치·RIT
                   {(incident.crewAssessment?.emergencies ?? 0) + (incident.phoneLocate?.members.filter((m) => m.status === 'missing').length ?? 0) > 0 && (
-                    <span className="ml-0.5 animate-pulse rounded-full bg-fuchsia-600 px-1.5 text-[10px] font-bold text-white">
+                    <span className="ml-0.5 animate-pulse rounded-full bg-red-600 px-1.5 text-[10px] font-bold text-white">
                       {(incident.crewAssessment?.emergencies ?? 0) + (incident.phoneLocate?.members.filter((m) => m.status === 'missing').length ?? 0)}
                     </span>
                   )}

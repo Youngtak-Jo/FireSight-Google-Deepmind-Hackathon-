@@ -81,12 +81,12 @@ function AreaMap({ incident, m, area }: { incident: IncidentState; m: CrewPhone;
           const i = rank(r.id);
           return (
             <g key={r.id}>
-              <rect x={x} y={y} width={w} height={h} fill={p > 0 ? '#d946ef' : '#27272a'} fillOpacity={p > 0 ? 0.08 + 0.55 * (dOf(r.id) / maxD) : 0.5} stroke="#52525b" />
-              <text x={x + 4} y={y + 11} fontSize={9.5} fill="#d4d4d8">
+              <rect x={x} y={y} width={w} height={h} fill={p > 0 ? '#ef4444' : 'var(--color-zinc-800)'} fillOpacity={p > 0 ? 0.08 + 0.55 * (dOf(r.id) / maxD) : 0.5} stroke="var(--color-zinc-600)" />
+              <text x={x + 4} y={y + 11} fontSize={9.5} fill="var(--color-zinc-300)">
                 {short(r.name).slice(0, w > 110 ? 18 : 7)}
               </text>
               {p > 0 && (
-                <text x={x + 4} y={y + 24} fontSize={11} fontWeight={700} fill="#fae8ff">
+                <text x={x + 4} y={y + 24} fontSize={11} fontWeight={700} fill="#fee2e2">
                   {i >= 0 && i < 3 ? `${i + 1}순위 ` : ''}
                   {Math.round(p * 100)}%
                 </text>
@@ -100,9 +100,9 @@ function AreaMap({ incident, m, area }: { incident: IncidentState; m: CrewPhone;
             <circle cx={X(f.x)} cy={Z(f.z)} r={3} fill={METHOD_COLOR[f.method]} />
           </g>
         ))}
-        <circle cx={X(area.fused.x)} cy={Z(area.fused.z)} r={area.fused.r95M * k} fill="#e879f9" fillOpacity={0.05} stroke="#e879f9" strokeWidth={2} />
-        <circle cx={X(area.fused.x)} cy={Z(area.fused.z)} r={area.fused.r68M * k} fill="none" stroke="#f0abfc" strokeDasharray="3 3" />
-        <circle cx={X(area.fused.x)} cy={Z(area.fused.z)} r={4.5} fill="#e879f9" stroke="#09090b" strokeWidth={1.5} />
+        <circle cx={X(area.fused.x)} cy={Z(area.fused.z)} r={area.fused.r95M * k} fill="#dc2626" fillOpacity={0.05} stroke="#dc2626" strokeWidth={2} />
+        <circle cx={X(area.fused.x)} cy={Z(area.fused.z)} r={area.fused.r68M * k} fill="none" stroke="#f87171" strokeDasharray="3 3" />
+        <circle cx={X(area.fused.x)} cy={Z(area.fused.z)} r={4.5} fill="#dc2626" stroke="var(--color-zinc-950)" strokeWidth={1.5} />
         {Number.isFinite(m.entryX) && Number.isFinite(m.entryZ) && (
           <g>
             <rect x={X(m.entryX!) - 5} y={Z(m.entryZ!) - 5} width={10} height={10} fill="#10b981" />
@@ -121,14 +121,14 @@ function AreaMap({ incident, m, area }: { incident: IncidentState; m: CrewPhone;
         )}
         {m.demoTruth && m.demoTruth.floor === area.floor && (
           <g data-testid="demo-truth">
-            <circle cx={X(m.demoTruth.x)} cy={Z(m.demoTruth.z)} r={5} fill="none" stroke="#fff" strokeWidth={2} />
+            <circle cx={X(m.demoTruth.x)} cy={Z(m.demoTruth.z)} r={5} fill="none" stroke="var(--color-zinc-50)" strokeWidth={2} />
             <text x={X(m.demoTruth.x) + 7} y={Z(m.demoTruth.z) + 14} fontSize={9.5} fill="#fff">
               실제(시연)
             </text>
           </g>
         )}
       </g>
-      <text x={W - 6} y={H - 6} textAnchor="end" fontSize={9} fill="#71717a">
+      <text x={W - 6} y={H - 6} textAnchor="end" fontSize={9} fill="var(--color-zinc-500)">
         ↑ 북 · 점선 원 = 통신사 방식별 오차 · 분홍 원 = 수색 반경(95%) · 색이 진할수록 먼저 수색
       </text>
     </svg>
@@ -145,9 +145,9 @@ function AreaCard({ incident, m, area, by }: { incident: IncidentState; m: CrewP
     return room && Math.abs(m.demoTruth!.x - room.bounds.x) <= room.bounds.width / 2 && Math.abs(m.demoTruth!.z - room.bounds.z) <= room.bounds.depth / 2;
   }) : -1;
   return (
-    <div data-testid="phone-area-card" className="rounded-sm border-2 border-fuchsia-500 bg-fuchsia-600/10 p-2">
+    <div data-testid="phone-area-card" className="rounded-sm border-2 border-red-500 bg-red-600/10 p-2">
       <div className="flex flex-wrap items-center gap-1.5">
-        <span className="animate-pulse rounded-xs bg-fuchsia-600 px-1.5 py-px text-[10px] font-bold text-white">미확인</span>
+        <span className="animate-pulse rounded-xs bg-red-600 px-1.5 py-px text-[10px] font-bold text-white">미확인</span>
         <span className="text-[13px] font-bold text-zinc-50">
           {m.unit} {m.role}
           {m.name ? ` ${m.name}` : ''}
@@ -185,10 +185,10 @@ function AreaCard({ incident, m, area, by }: { incident: IncidentState; m: CrewP
             <ol className="mt-0.5 space-y-0.5">
               {area.rooms.slice(0, 4).map((r, i) => (
                 <li key={r.roomId} className="flex items-center gap-1.5">
-                  <span className="w-9 shrink-0 text-[10px] text-fuchsia-300">{i + 1}순위</span>
+                  <span className="w-9 shrink-0 text-[10px] text-red-300">{i + 1}순위</span>
                   <span className="flex-1 text-zinc-100">{short(r.name)}</span>
                   <span className="h-1.5 w-16 overflow-hidden rounded-full bg-zinc-800">
-                    <span className="block h-full bg-fuchsia-400" style={{ width: `${Math.round(r.p * 100)}%` }} />
+                    <span className="block h-full bg-red-400" style={{ width: `${Math.round(r.p * 100)}%` }} />
                   </span>
                   <b className="w-8 text-right text-zinc-100">{Math.round(r.p * 100)}%</b>
                   <span className="w-12 text-right text-[9.5px] text-zinc-500">{Math.round(r.areaM2)} m²</span>
@@ -225,7 +225,7 @@ function AreaCard({ incident, m, area, by }: { incident: IncidentState; m: CrewP
           </ul>
           {truthErr !== null && (
             <div className="rounded-xs border border-zinc-700 bg-zinc-900 p-1 text-[10.5px] text-zinc-300" data-testid="demo-truth-error">
-              시연 확인: 실제 위치와 추정 중심 차이 <b className="text-white">{truthErr} m</b> · 실제 방은 {truthRank >= 0 ? `${truthRank + 1}순위` : '후보 밖'}
+              시연 확인: 실제 위치와 추정 중심 차이 <b className="text-zinc-50">{truthErr} m</b> · 실제 방은 {truthRank >= 0 ? `${truthRank + 1}순위` : '후보 밖'}
             </div>
           )}
         </div>
@@ -237,7 +237,7 @@ function AreaCard({ incident, m, area, by }: { incident: IncidentState; m: CrewP
       </div>
       <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
         {alert?.status === 'new' && (
-          <button type="button" onClick={() => act('relay')} className="rounded-xs bg-fuchsia-600 px-2 py-1 text-[11px] font-bold text-white hover:bg-fuchsia-500">
+          <button type="button" onClick={() => act('relay')} className="rounded-xs bg-red-600 px-2 py-1 text-[11px] font-bold text-white hover:bg-red-500">
             RIT 투입 지시 (무전 전달)
           </button>
         )}
@@ -331,7 +331,7 @@ export function PhoneLocatePanel({ incident, by }: { incident: IncidentState; by
   return (
     <div data-testid="phone-locate-panel" className="space-y-2">
       <div className="flex flex-wrap items-center gap-1.5">
-        <Phone className="h-4 w-4 text-fuchsia-300" />
+        <Phone className="h-4 w-4 text-red-300" />
         <span className="text-[12.5px] font-semibold text-zinc-100">휴대전화 번호로 찾기</span>
         <span className="text-[10.5px] text-zinc-500">대원은 아무것도 안 해도 됨 — 지휘관이 '미확인'을 누르면 통신사 긴급구조 측위로 위치 조회</span>
         <span className={`ml-auto rounded-xs px-1.5 py-px text-[10px] ${status?.gateway ? 'bg-emerald-700/40 text-emerald-200' : 'bg-zinc-800 text-zinc-400'}`}>
@@ -342,7 +342,7 @@ export function PhoneLocatePanel({ incident, by }: { incident: IncidentState; by
             <Square className="h-3 w-3" /> 시연 종료
           </button>
         ) : (
-          <button type="button" data-testid="phone-demo-start" onClick={() => post('/api/phone-locate/demo/start').catch(() => undefined)} className="inline-flex items-center gap-1 rounded-xs bg-fuchsia-600 px-2 py-0.5 text-[11px] font-semibold text-white hover:bg-fuchsia-500">
+          <button type="button" data-testid="phone-demo-start" onClick={() => post('/api/phone-locate/demo/start').catch(() => undefined)} className="inline-flex items-center gap-1 rounded-xs bg-red-600 px-2 py-0.5 text-[11px] font-semibold text-white hover:bg-red-500">
             <Play className="h-3 w-3" /> 시연 명단
           </button>
         )}
@@ -384,7 +384,7 @@ export function PhoneLocatePanel({ incident, by }: { incident: IncidentState; by
             {members.map((m) => {
               const floorRooms = floors.find((f) => f.level === m.assignedFloor)?.rooms ?? [];
               return (
-                <tr key={m.id} data-testid="phone-member" data-status={m.status} className={`border-t border-zinc-800 ${m.status === 'missing' ? 'bg-fuchsia-950/40' : ''}`}>
+                <tr key={m.id} data-testid="phone-member" data-status={m.status} className={`border-t border-zinc-800 ${m.status === 'missing' ? 'bg-red-950/40' : ''}`}>
                   <td className="px-1.5 py-1">
                     <b className="text-zinc-100">
                       {m.unit} {m.role}
@@ -427,13 +427,13 @@ export function PhoneLocatePanel({ incident, by }: { incident: IncidentState; by
                   </td>
                   <td className="px-1.5 py-1 text-right">
                     {m.status === 'missing' ? (
-                      <span className="text-[10.5px] font-semibold text-fuchsia-300">조회 중</span>
+                      <span className="text-[10.5px] font-semibold text-red-300">조회 중</span>
                     ) : (
                       <button
                         type="button"
                         data-testid="phone-missing"
                         onClick={() => post(`/api/phone-locate/${m.id}/missing`, { on: true }).catch(() => undefined)}
-                        className="inline-flex items-center gap-1 rounded-xs bg-fuchsia-700 px-2 py-0.5 text-[10.5px] font-bold text-white hover:bg-fuchsia-600"
+                        className="inline-flex items-center gap-1 rounded-xs bg-red-700 px-2 py-0.5 text-[10.5px] font-bold text-white hover:bg-red-600"
                       >
                         <UserX className="h-3 w-3" /> 미확인 → 위치 찾기
                       </button>
@@ -465,7 +465,7 @@ export function PhoneLocatePanel({ incident, by }: { incident: IncidentState; by
       {members
         .filter((m) => m.status === 'missing' && !areas.some((a) => a.memberId === m.id))
         .map((m) => (
-          <div key={m.id} className="rounded-sm border border-fuchsia-700 bg-fuchsia-950/30 p-2 text-[11px] text-fuchsia-100">
+          <div key={m.id} className="rounded-sm border border-red-700 bg-red-950/30 p-2 text-[11px] text-red-100">
             {m.unit} {m.role} — 통신사에 위치 요청 중…
           </div>
         ))}

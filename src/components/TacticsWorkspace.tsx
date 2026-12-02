@@ -33,7 +33,7 @@ import { VictimSearchPanel } from './VictimSearchPanel';
 
 const RISK_STYLE: Record<RiskLevel, { box: string; badge: string; label: string }> = {
   high: { box: 'border-red-500/60 bg-red-500/10', badge: 'bg-red-600 text-white', label: '높음' },
-  medium: { box: 'border-amber-500/50 bg-amber-500/5', badge: 'bg-amber-500 text-zinc-950', label: '중간' },
+  medium: { box: 'border-amber-500/50 bg-amber-500/5', badge: 'bg-amber-500 text-black', label: '중간' },
   low: { box: 'border-zinc-800 bg-zinc-900/40', badge: 'bg-zinc-700 text-zinc-200', label: '낮음' },
 };
 
@@ -119,7 +119,7 @@ function TacticRow({ t, n }: { t: TacticItem; n: number }) {
       <div className="flex items-start gap-2">
         <span
           className={`mt-px flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[10px] font-bold ${
-            t.priority === 1 ? 'bg-orange-500 text-zinc-950' : t.priority === 2 ? 'bg-zinc-700 text-zinc-100' : 'bg-zinc-800 text-zinc-400'
+            t.priority === 1 ? 'bg-orange-500 text-black' : t.priority === 2 ? 'bg-zinc-700 text-zinc-100' : 'bg-zinc-800 text-zinc-400'
           }`}
         >
           {n}
@@ -233,7 +233,7 @@ export function TacticsWorkspace({ incident, reporter }: { incident: IncidentSta
           </div>
           <div className="mt-0.5 text-[11px] text-zinc-400">{a.location}</div>
           <div className="mt-1.5 flex flex-wrap items-center gap-2">
-            <span data-testid="tactics-strategy" className="rounded-sm bg-orange-500 px-2 py-0.5 text-[12px] font-bold text-zinc-950">
+            <span data-testid="tactics-strategy" className="rounded-sm bg-orange-500 px-2 py-0.5 text-[12px] font-bold text-black">
               전략: {STRATEGY_LABEL[a.strategy.value]}
             </span>
             <span className="text-[10.5px] text-zinc-300">{a.strategy.label.split(' — ')[1]}</span>

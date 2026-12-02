@@ -38,8 +38,8 @@ function FloorMap({ incident, floor, zones }: { incident: IncidentState; floor: 
         const h = r.bounds.depth * k;
         return (
           <g key={r.id}>
-            <rect x={x} y={y} width={w} height={h} fill="#ef4444" fillOpacity={0.08 + 0.72 * (p / maxP)} stroke={fires.has(r.id) ? '#f97316' : '#52525b'} strokeWidth={fires.has(r.id) ? 2.5 : 1} />
-            <text x={x + w / 2} y={y + h / 2 - (w > 80 ? 7 : 4)} textAnchor="middle" fontSize={w > 110 ? 11 : 9.5} fill="#e4e4e7">
+            <rect x={x} y={y} width={w} height={h} fill="#ef4444" fillOpacity={0.08 + 0.72 * (p / maxP)} stroke={fires.has(r.id) ? '#f97316' : 'var(--color-zinc-600)'} strokeWidth={fires.has(r.id) ? 2.5 : 1} />
+            <text x={x + w / 2} y={y + h / 2 - (w > 80 ? 7 : 4)} textAnchor="middle" fontSize={w > 110 ? 11 : 9.5} fill="var(--color-zinc-200)">
               {shortName(r.name).slice(0, w > 110 ? 18 : 9)}
             </text>
             {z && (
@@ -66,8 +66,8 @@ function FloorMap({ incident, floor, zones }: { incident: IncidentState; floor: 
       ))}
       {virtual && (
         <g>
-          <rect x={8} y={6} width={150} height={30} rx={3} fill="#ef4444" fillOpacity={0.08 + 0.72 * (virtual.probability / maxP)} stroke="#a1a1aa" strokeDasharray="4 3" />
-          <text x={83} y={19} textAnchor="middle" fontSize={10} fill="#e4e4e7">
+          <rect x={8} y={6} width={150} height={30} rx={3} fill="#ef4444" fillOpacity={0.08 + 0.72 * (virtual.probability / maxP)} stroke="var(--color-zinc-400)" strokeDasharray="4 3" />
+          <text x={83} y={19} textAnchor="middle" fontSize={10} fill="var(--color-zinc-200)">
             화장실 (도면 미확인)
           </text>
           <text x={83} y={31} textAnchor="middle" fontSize={11} fontWeight={700} fill="#fecaca">
@@ -135,7 +135,7 @@ export function VictimSearchPanel({ incident }: { incident: IncidentState }) {
             return (
               <div key={s.roomId} data-testid="victim-zone" className="rounded-sm border border-zinc-800 bg-zinc-900/60 p-1.5">
                 <div className="flex items-center gap-1.5">
-                  <span className="flex h-5 w-5 items-center justify-center rounded-full bg-sky-500 text-[10px] font-bold text-zinc-950">{s.rank}</span>
+                  <span className="flex h-5 w-5 items-center justify-center rounded-full bg-sky-500 text-[10px] font-bold text-black">{s.rank}</span>
                   <span className="text-[12px] font-semibold text-zinc-100">{z.name}</span>
                   <span className="ml-auto text-[13px] font-bold text-red-200">{pct(z.probability)}</span>
                 </div>
