@@ -84,7 +84,7 @@ export function ShareIncidentDialog({
           <div className="flex flex-col sm:flex-row items-center gap-4 rounded-md border border-zinc-800 bg-zinc-900/40 p-3">
             {/* Deterministic SVG QR representation for mobile demo */}
             <div className="flex h-28 w-28 shrink-0 items-center justify-center rounded-md border border-zinc-700 bg-white p-2">
-              <QrCode className="h-20 w-20 text-zinc-950" />
+              <QrCode className="h-20 w-20 text-black" />
             </div>
             <div className="space-y-2">
               <div className="font-semibold text-zinc-100 flex items-center gap-1.5">
@@ -402,7 +402,7 @@ export function ReconcileFactsDialog({
                 type="submit"
                 disabled={submitting}
                 data-testid="apply-correction-btn"
-                className="inline-flex items-center gap-1.5 rounded-md bg-amber-500 px-4 py-1.5 text-xs font-semibold text-zinc-950 hover:bg-amber-400 disabled:opacity-50"
+                className="inline-flex items-center gap-1.5 rounded-md bg-amber-500 px-4 py-1.5 text-xs font-semibold text-black hover:bg-amber-400 disabled:opacity-50"
               >
                 {submitting && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
                 정정 내용 적용

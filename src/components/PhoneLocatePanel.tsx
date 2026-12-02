@@ -225,7 +225,7 @@ function AreaCard({ incident, m, area, by }: { incident: IncidentState; m: CrewP
           </ul>
           {truthErr !== null && (
             <div className="rounded-xs border border-zinc-700 bg-zinc-900 p-1 text-[10.5px] text-zinc-300" data-testid="demo-truth-error">
-              시연 확인: 실제 위치와 추정 중심 차이 <b className="text-white">{truthErr} m</b> · 실제 방은 {truthRank >= 0 ? `${truthRank + 1}순위` : '후보 밖'}
+              시연 확인: 실제 위치와 추정 중심 차이 <b className="text-zinc-50">{truthErr} m</b> · 실제 방은 {truthRank >= 0 ? `${truthRank + 1}순위` : '후보 밖'}
             </div>
           )}
         </div>

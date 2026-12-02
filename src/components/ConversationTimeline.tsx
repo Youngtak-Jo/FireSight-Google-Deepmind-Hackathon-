@@ -316,7 +316,7 @@ export function ConversationTimeline({
                     <span className="font-mono text-[10px] font-semibold uppercase text-red-300">
                       ▶ 데모 3 시작 · 한국 시나리오
                     </span>
-                    <span className="rounded-xs bg-red-500 px-2 py-0.5 font-mono text-[10px] font-bold text-zinc-950">
+                    <span className="rounded-xs bg-red-500 px-2 py-0.5 font-mono text-[10px] font-bold text-black">
                       API 키 없이 실행
                     </span>
                   </div>
@@ -338,7 +338,7 @@ export function ConversationTimeline({
                     <span className="font-mono text-[10px] font-semibold uppercase text-amber-300">
                       ▶ 데모 1 시작 · 준비된 자료 시연
                     </span>
-                    <span className="rounded-xs bg-amber-500 px-2 py-0.5 font-mono text-[10px] font-bold text-zinc-950">
+                    <span className="rounded-xs bg-amber-500 px-2 py-0.5 font-mono text-[10px] font-bold text-black">
                       단계당 약 2.8초
                     </span>
                   </div>
@@ -360,7 +360,7 @@ export function ConversationTimeline({
                     <span className="font-mono text-[10px] font-semibold uppercase text-sky-300">
                       ▶ 데모 2 시작 · 실시간 AI 조사·사진 분석
                     </span>
-                    <span className="rounded-xs bg-sky-500 px-2 py-0.5 font-mono text-[10px] font-bold text-zinc-950">
+                    <span className="rounded-xs bg-sky-500 px-2 py-0.5 font-mono text-[10px] font-bold text-black">
                       실제 Gemini API 호출
                     </span>
                   </div>

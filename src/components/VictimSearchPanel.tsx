@@ -135,7 +135,7 @@ export function VictimSearchPanel({ incident }: { incident: IncidentState }) {
             return (
               <div key={s.roomId} data-testid="victim-zone" className="rounded-sm border border-zinc-800 bg-zinc-900/60 p-1.5">
                 <div className="flex items-center gap-1.5">
-                  <span className="flex h-5 w-5 items-center justify-center rounded-full bg-sky-500 text-[10px] font-bold text-zinc-950">{s.rank}</span>
+                  <span className="flex h-5 w-5 items-center justify-center rounded-full bg-sky-500 text-[10px] font-bold text-black">{s.rank}</span>
                   <span className="text-[12px] font-semibold text-zinc-100">{z.name}</span>
                   <span className="ml-auto text-[13px] font-bold text-red-200">{pct(z.probability)}</span>
                 </div>

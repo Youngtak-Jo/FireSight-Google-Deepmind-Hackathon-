@@ -20,7 +20,7 @@ const PRI_STYLE: Record<AlertPriority, { box: string; badge: string }> = {
   mayday: { box: 'border-fuchsia-500 bg-fuchsia-600/20', badge: 'bg-fuchsia-600 text-white animate-pulse' },
   evacuate: { box: 'border-red-500 bg-red-600/20', badge: 'bg-red-600 text-white animate-pulse' },
   urgent: { box: 'border-red-500/60 bg-red-500/10', badge: 'bg-red-600 text-white' },
-  important: { box: 'border-amber-500/50 bg-amber-500/5', badge: 'bg-amber-500 text-zinc-950' },
+  important: { box: 'border-amber-500/50 bg-amber-500/5', badge: 'bg-amber-500 text-black' },
   info: { box: 'border-zinc-700 bg-zinc-900/40', badge: 'bg-zinc-700 text-zinc-100' },
 };
 
@@ -139,7 +139,7 @@ function AlertCard({ a, by, feed }: { a: CommandAlert; by: string; feed?: FeedVi
               type="button"
               data-testid="alert-relay"
               onClick={() => act('relay', { command: cmd })}
-              className="inline-flex items-center gap-1 rounded-xs bg-amber-500 px-2 py-1 text-[11px] font-bold text-zinc-950"
+              className="inline-flex items-center gap-1 rounded-xs bg-amber-500 px-2 py-1 text-[11px] font-bold text-black"
             >
               <Radio className="h-3.5 w-3.5" /> 무전 전달함
             </button>

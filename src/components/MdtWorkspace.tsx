@@ -400,7 +400,7 @@ export function MdtWorkspace({ incident }: { incident: IncidentState }) {
                 type="button"
                 onClick={() => setCallSign(u.callSign)}
                 className={`shrink-0 rounded-md border px-3 py-2 text-sm font-bold ${
-                  callSign === u.callSign ? 'border-amber-400 bg-amber-500 text-zinc-950' : 'border-zinc-700 bg-zinc-900 text-zinc-200'
+                  callSign === u.callSign ? 'border-amber-400 bg-amber-500 text-black' : 'border-zinc-700 bg-zinc-900 text-zinc-200'
                 }`}
               >
                 {u.callSign}
@@ -494,7 +494,7 @@ export function MdtWorkspace({ incident }: { incident: IncidentState }) {
               setGpsOn(false);
               setSimOn(!simOn);
             }}
-            className={`inline-flex items-center gap-1.5 rounded-md px-3 py-2 text-sm font-bold ${simOn ? 'bg-amber-500 text-zinc-950' : 'border border-zinc-700 bg-zinc-900'}`}
+            className={`inline-flex items-center gap-1.5 rounded-md px-3 py-2 text-sm font-bold ${simOn ? 'bg-amber-500 text-black' : 'border border-zinc-700 bg-zinc-900'}`}
           >
             {simOn ? <Square className="h-4 w-4" /> : <Play className="h-4 w-4" />}
             {simOn ? '시뮬레이션 멈춤' : '주행 시뮬레이션'}

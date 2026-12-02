@@ -13,7 +13,7 @@ const STATUS_STYLE: Record<CrewStatus, string> = {
   fall: 'bg-fuchsia-600 text-white animate-pulse',
   still_alarm: 'bg-fuchsia-600 text-white animate-pulse',
   comm_lost: 'bg-red-600 text-white',
-  still_warning: 'bg-amber-500 text-zinc-950',
+  still_warning: 'bg-amber-500 text-black',
   active: 'bg-emerald-600/80 text-white',
   standby: 'bg-zinc-700 text-zinc-200',
   exited: 'bg-zinc-800 text-zinc-400',
@@ -286,10 +286,10 @@ export function CrewTrackingWorkspace({ incident, by }: { incident: IncidentStat
         </div>
         <div className="flex items-center gap-1.5">
           <div className="mr-2 flex overflow-hidden rounded-xs border border-zinc-700 text-[11px]">
-            <button type="button" data-testid="crew-mode-phone" onClick={() => setMode('phone')} className={`px-2 py-1 ${mode === 'phone' ? 'bg-fuchsia-500 font-semibold text-zinc-950' : 'text-zinc-300 hover:bg-zinc-800'}`}>
+            <button type="button" data-testid="crew-mode-phone" onClick={() => setMode('phone')} className={`px-2 py-1 ${mode === 'phone' ? 'bg-fuchsia-500 font-semibold text-black' : 'text-zinc-300 hover:bg-zinc-800'}`}>
               번호로 찾기{missing ? ` · 미확인 ${missing}` : ''}
             </button>
-            <button type="button" data-testid="crew-mode-app" onClick={() => setMode('app')} className={`px-2 py-1 ${mode === 'app' ? 'bg-fuchsia-500 font-semibold text-zinc-950' : 'text-zinc-300 hover:bg-zinc-800'}`}>
+            <button type="button" data-testid="crew-mode-app" onClick={() => setMode('app')} className={`px-2 py-1 ${mode === 'app' ? 'bg-fuchsia-500 font-semibold text-black' : 'text-zinc-300 hover:bg-zinc-800'}`}>
               앱 걸음 추적 (보조)
             </button>
           </div>

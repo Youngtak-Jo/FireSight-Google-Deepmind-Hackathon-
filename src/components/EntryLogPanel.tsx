@@ -173,7 +173,7 @@ export function EntryLogPanel({ incident, by, entries }: { incident: IncidentSta
                 </option>
               ))}
             </select>
-            <button type="button" disabled={!unit || !roomId} onClick={() => record({ unit, kind: 'report', roomId, entryId: entryId || undefined })} className={`${btn} bg-zinc-700 text-white disabled:opacity-40`}>
+            <button type="button" disabled={!unit || !roomId} onClick={() => record({ unit, kind: 'report', roomId, entryId: entryId || undefined })} className={`${btn} bg-zinc-700 text-zinc-50 disabled:opacity-40`}>
               <MapPin className="h-3 w-3" /> 위치 보고
             </button>
             <button type="button" disabled={!unit} onClick={() => record({ unit, kind: 'exit' })} className={`${btn} border border-emerald-700 text-emerald-200 disabled:opacity-40`}>
