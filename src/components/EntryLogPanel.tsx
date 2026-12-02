@@ -2,6 +2,8 @@ import * as React from 'react';
 import { ClipboardList, Mic, Send, Trash2, Check, DoorOpen, LogOut, MapPin } from 'lucide-react';
 import type { IncidentState } from '../lib/incident-engine';
 import type { CrewEntryPoint } from '../lib/crew-tracking';
+import { VehicleArt } from './VehicleArt';
+import type { ResponseUnitKind } from '../lib/incident-engine';
 import { ENTRY_KIND_LABEL, ENTRY_SOURCE_LABEL, unitBoard, type ParsedEntry } from '../lib/entry-log';
 
 const floorLabel = (f: number) => (f < 0 ? `지하${-f}층` : `${f}층`);
@@ -46,6 +48,11 @@ export function EntryLogPanel({ incident, by, entries }: { incident: IncidentSta
     return () => clearInterval(t);
   }, []);
   const board = React.useMemo(() => unitBoard(log, Math.max(now, Date.now())), [log, now]);
+  const kindOf = React.useMemo(() => {
+    const map = new Map<string, ResponseUnitKind>();
+    for (const c of incident.scene.stagingCandidates) for (const u of c.units ?? []) map.set(u.callSign, u.kind);
+    return (unit: string): ResponseUnitKind => map.get(unit) ?? (/100$|구조/.test(unit) ? 'rescue' : /구급/.test(unit) ? 'ambulance' : /탱크/.test(unit) ? 'tanker' : 'pump');
+  }, [incident.scene.stagingCandidates]);
   const units = React.useMemo(() => {
     const set = new Set<string>();
     for (const c of incident.scene.stagingCandidates) for (const u of c.units ?? []) if (u.kind === 'pump' || u.kind === 'rescue' || u.kind === 'tanker') set.add(u.callSign);
@@ -109,7 +116,7 @@ export function EntryLogPanel({ incident, by, entries }: { incident: IncidentSta
               const warn = r.state === 'inside' && (r.minutesInside ?? 0) >= 20;
               return (
                 <div key={r.unit} className={`flex items-center gap-1.5 rounded-xs px-1 py-0.5 text-[11px] ${r.state === 'inside' ? 'bg-zinc-900' : 'opacity-50'}`}>
-                  <span className={`h-2 w-2 shrink-0 rounded-full ${r.state === 'inside' ? 'bg-fuchsia-400' : 'bg-zinc-600'}`} />
+                  <VehicleArt kind={kindOf(r.unit)} width={44} className={`shrink-0 ${r.state === 'inside' ? '' : 'grayscale'}`} />
                   <b className="w-16 shrink-0 text-zinc-100">{r.unit}</b>
                   <span className="flex-1 truncate text-zinc-400">
                     {r.state === 'inside'
@@ -160,7 +167,7 @@ export function EntryLogPanel({ incident, by, entries }: { incident: IncidentSta
                 </option>
               ))}
             </select>
-            <button type="button" disabled={!unit || !entryId} onClick={() => record({ unit, kind: 'enter', entryId, count: Number(count) || undefined })} className={`${btn} bg-fuchsia-700 text-white disabled:opacity-40`}>
+            <button type="button" disabled={!unit || !entryId} onClick={() => record({ unit, kind: 'enter', entryId, count: Number(count) || undefined })} className={`${btn} bg-red-700 text-white disabled:opacity-40`}>
               <DoorOpen className="h-3 w-3" /> 진입
             </button>
           </div>

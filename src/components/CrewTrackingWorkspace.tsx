@@ -9,9 +9,9 @@ const shortName = (n: string) => n.replace(/\(.*?\)/g, '').replace(/식당가 B-
 const COLORS = ['#38bdf8', '#a3e635', '#fbbf24', '#f472b6', '#2dd4bf', '#c084fc', '#fb923c'];
 
 const STATUS_STYLE: Record<CrewStatus, string> = {
-  mayday: 'bg-fuchsia-600 text-white animate-pulse',
-  fall: 'bg-fuchsia-600 text-white animate-pulse',
-  still_alarm: 'bg-fuchsia-600 text-white animate-pulse',
+  mayday: 'bg-red-600 text-white animate-pulse',
+  fall: 'bg-red-600 text-white animate-pulse',
+  still_alarm: 'bg-red-600 text-white animate-pulse',
   comm_lost: 'bg-red-600 text-white',
   still_warning: 'bg-amber-500 text-black',
   active: 'bg-emerald-600/80 text-white',
@@ -72,7 +72,7 @@ function CrewMap({ incident, floor, members, plans, colorOf, now }: { incident: 
     <svg viewBox={`0 0 ${W} ${H}`} className="w-full rounded-sm border border-zinc-800 bg-zinc-950" data-testid="crew-map">
       <defs>
         <marker id="rit-arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse">
-          <path d="M0,0 L10,5 L0,10 z" fill="#e879f9" />
+          <path d="M0,0 L10,5 L0,10 z" fill="#dc2626" />
         </marker>
       </defs>
       {rooms.map((r) => {
@@ -82,8 +82,8 @@ function CrewMap({ incident, floor, members, plans, colorOf, now }: { incident: 
         const h = r.bounds.depth * k;
         return (
           <g key={r.id}>
-            <rect x={x} y={y} width={w} height={h} fill="#27272a" fillOpacity={0.55} stroke="#52525b" />
-            <text x={x + 4} y={y + 11} fontSize={9.5} fill="#a1a1aa">
+            <rect x={x} y={y} width={w} height={h} fill="var(--color-zinc-800)" fillOpacity={0.55} stroke="var(--color-zinc-600)" />
+            <text x={x + 4} y={y + 11} fontSize={9.5} fill="var(--color-zinc-400)">
               {shortName(r.name).slice(0, w > 110 ? 20 : 8)}
             </text>
           </g>
@@ -112,7 +112,7 @@ function CrewMap({ incident, floor, members, plans, colorOf, now }: { incident: 
         .map((p) => {
           const pts = p.route.filter((r) => r.floor === floor);
           return pts.length >= 2 ? (
-            <polyline key={`r-${p.memberId}`} points={pts.map((r) => `${X(r.x)},${Z(r.z)}`).join(' ')} fill="none" stroke="#e879f9" strokeWidth={3.5} strokeOpacity={0.9} markerEnd="url(#rit-arrow)" data-testid="rit-route" />
+            <polyline key={`r-${p.memberId}`} points={pts.map((r) => `${X(r.x)},${Z(r.z)}`).join(' ')} fill="none" stroke="#dc2626" strokeWidth={3.5} strokeOpacity={0.9} markerEnd="url(#rit-arrow)" data-testid="rit-route" />
           ) : null;
         })}
       {/* 현재 위치 + 오차 원 */}
@@ -121,24 +121,24 @@ function CrewMap({ incident, floor, members, plans, colorOf, now }: { incident: 
         .map((m) => {
           const emerg = isEmergency(m.status);
           const r = searchRadius(m, now).radiusM;
-          const c = emerg ? '#e879f9' : colorOf(m.id);
+          const c = emerg ? '#dc2626' : colorOf(m.id);
           const left = X(m.x) > W * 0.72;
           return (
             <g key={`p-${m.id}`} data-testid="crew-dot" data-status={m.status}>
               <circle cx={X(m.x)} cy={Z(m.z)} r={r * k} fill={c} fillOpacity={emerg ? 0.22 : 0.12} stroke={c} strokeOpacity={0.8} strokeDasharray={emerg ? undefined : '4 3'} />
-              {emerg && <circle cx={X(m.x)} cy={Z(m.z)} r={r * k} fill="none" stroke="#f0abfc" strokeWidth={2} className="animate-ping" style={{ transformOrigin: `${X(m.x)}px ${Z(m.z)}px` }} />}
-              <circle cx={X(m.x)} cy={Z(m.z)} r={emerg ? 6 : 4.5} fill={c} stroke="#09090b" strokeWidth={1.5} />
-              <text x={X(m.x) + (left ? -8 : 8)} y={Z(m.z) - 6} textAnchor={left ? 'end' : 'start'} fontSize={10.5} fontWeight={700} fill={emerg ? '#f5d0fe' : '#e4e4e7'} paintOrder="stroke" stroke="#09090b" strokeWidth={3}>
+              {emerg && <circle cx={X(m.x)} cy={Z(m.z)} r={r * k} fill="none" stroke="#f87171" strokeWidth={2} className="animate-ping" style={{ transformOrigin: `${X(m.x)}px ${Z(m.z)}px` }} />}
+              <circle cx={X(m.x)} cy={Z(m.z)} r={emerg ? 6 : 4.5} fill={c} stroke="var(--color-zinc-950)" strokeWidth={1.5} />
+              <text x={X(m.x) + (left ? -8 : 8)} y={Z(m.z) - 6} textAnchor={left ? 'end' : 'start'} fontSize={10.5} fontWeight={700} fill={emerg ? '#fecaca' : 'var(--color-zinc-200)'} paintOrder="stroke" stroke="var(--color-zinc-950)" strokeWidth={3}>
                 {m.unit} {m.role}
                 {emerg ? ` · ${CREW_STATUS_LABEL[m.status]}` : ''}
               </text>
-              <text x={X(m.x) + (left ? -8 : 8)} y={Z(m.z) + 6} textAnchor={left ? 'end' : 'start'} fontSize={9} fill="#a1a1aa">
+              <text x={X(m.x) + (left ? -8 : 8)} y={Z(m.z) + 6} textAnchor={left ? 'end' : 'start'} fontSize={9} fill="var(--color-zinc-400)">
                 ±{Math.round(r)} m
               </text>
             </g>
           );
         })}
-      <text x={W - 6} y={H - 6} textAnchor="end" fontSize={9} fill="#71717a">
+      <text x={W - 6} y={H - 6} textAnchor="end" fontSize={9} fill="var(--color-zinc-500)">
         ↑ 북 · 점선 원 = 오차 범위 · 점선 = 대원이 지나온 길 · 분홍 굵은 선 = RIT 진입로
       </text>
     </svg>
@@ -152,7 +152,7 @@ function RitCard({ incident, plan, member, by, now }: { incident: IncidentState;
     fetch(`/api/alerts/${alert.id}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action, by }) }).catch(() => undefined);
   const breakdown = errorBreakdown(member, now);
   return (
-    <div data-testid="rit-card" className="rounded-sm border-2 border-fuchsia-500 bg-fuchsia-600/10 p-2">
+    <div data-testid="rit-card" className="rounded-sm border-2 border-red-500 bg-red-600/10 p-2">
       <div className="flex flex-wrap items-center gap-1.5">
         <span className={`rounded-xs px-1.5 py-px text-[10px] font-bold ${STATUS_STYLE[member.status]}`}>{CREW_STATUS_LABEL[member.status]}</span>
         <span className="text-[13px] font-bold text-zinc-50">
@@ -160,7 +160,7 @@ function RitCard({ incident, plan, member, by, now }: { incident: IncidentState;
           {member.name ? ` ${member.name}` : ''}
         </span>
         {member.demo && <span className="rounded-xs border border-zinc-700 px-1 text-[9px] text-zinc-400">시연</span>}
-        <span className="ml-auto text-[11px] text-fuchsia-200">→ RIT {plan.ritUnit}</span>
+        <span className="ml-auto text-[11px] text-red-200">→ RIT {plan.ritUnit}</span>
       </div>
       <div className="mt-1 grid grid-cols-2 gap-1 text-[11px] sm:grid-cols-4">
         <div className="rounded-xs bg-zinc-900/70 p-1">
@@ -206,7 +206,7 @@ function RitCard({ incident, plan, member, by, now }: { incident: IncidentState;
       )}
       <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
         {alert?.status === 'new' && (
-          <button type="button" onClick={() => act('relay')} className="rounded-xs bg-fuchsia-600 px-2 py-1 text-[11px] font-bold text-white hover:bg-fuchsia-500">
+          <button type="button" onClick={() => act('relay')} className="rounded-xs bg-red-600 px-2 py-1 text-[11px] font-bold text-white hover:bg-red-500">
             RIT 투입 지시 (무전 전달)
           </button>
         )}
@@ -272,10 +272,10 @@ export function CrewTrackingWorkspace({ incident, by }: { incident: IncidentStat
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-800 px-3 py-2">
         <div>
           <div className="flex items-center gap-2">
-            <Footprints className="h-4 w-4 text-fuchsia-300" />
+            <Footprints className="h-4 w-4 text-red-300" />
             <h2 className="text-sm font-semibold text-zinc-100">대원 위치 추적 · RIT</h2>
             <span className="text-[10.5px] text-zinc-500">
-              안에 <b className="text-zinc-200">{a?.inside ?? 0}명</b> · 위급 <b className={a?.emergencies ? 'text-fuchsia-300' : 'text-zinc-200'}>{a?.emergencies ?? 0}</b> · 예비 경보 {a?.warnings ?? 0} · 탈출 {a?.exited ?? 0}
+              안에 <b className="text-zinc-200">{a?.inside ?? 0}명</b> · 위급 <b className={a?.emergencies ? 'text-red-300' : 'text-zinc-200'}>{a?.emergencies ?? 0}</b> · 예비 경보 {a?.warnings ?? 0} · 탈출 {a?.exited ?? 0}
             </span>
           </div>
           <div className="mt-0.5 text-[10.5px] text-zinc-500">
@@ -286,10 +286,10 @@ export function CrewTrackingWorkspace({ incident, by }: { incident: IncidentStat
         </div>
         <div className="flex items-center gap-1.5">
           <div className="mr-2 flex overflow-hidden rounded-xs border border-zinc-700 text-[11px]">
-            <button type="button" data-testid="crew-mode-phone" onClick={() => setMode('phone')} className={`px-2 py-1 ${mode === 'phone' ? 'bg-fuchsia-500 font-semibold text-black' : 'text-zinc-300 hover:bg-zinc-800'}`}>
+            <button type="button" data-testid="crew-mode-phone" onClick={() => setMode('phone')} className={`px-2 py-1 ${mode === 'phone' ? 'bg-red-500 font-semibold text-black' : 'text-zinc-300 hover:bg-zinc-800'}`}>
               번호로 찾기{missing ? ` · 미확인 ${missing}` : ''}
             </button>
-            <button type="button" data-testid="crew-mode-app" onClick={() => setMode('app')} className={`px-2 py-1 ${mode === 'app' ? 'bg-fuchsia-500 font-semibold text-black' : 'text-zinc-300 hover:bg-zinc-800'}`}>
+            <button type="button" data-testid="crew-mode-app" onClick={() => setMode('app')} className={`px-2 py-1 ${mode === 'app' ? 'bg-red-500 font-semibold text-black' : 'text-zinc-300 hover:bg-zinc-800'}`}>
               앱 걸음 추적 (보조)
             </button>
           </div>
@@ -303,7 +303,7 @@ export function CrewTrackingWorkspace({ incident, by }: { incident: IncidentStat
               <Square className="h-3.5 w-3.5" /> 시연 종료
             </button>
           ) : (
-            <button type="button" onClick={startDemo} data-testid="crew-demo-start" className="inline-flex items-center gap-1 rounded-xs bg-fuchsia-600 px-2 py-1 text-[11px] font-semibold text-white hover:bg-fuchsia-500">
+            <button type="button" onClick={startDemo} data-testid="crew-demo-start" className="inline-flex items-center gap-1 rounded-xs bg-red-600 px-2 py-1 text-[11px] font-semibold text-white hover:bg-red-500">
               <Play className="h-3.5 w-3.5" /> 시연 (진입 대원 3명)
             </button>
           )}
@@ -345,7 +345,7 @@ export function CrewTrackingWorkspace({ incident, by }: { incident: IncidentStat
                       key={f}
                       type="button"
                       onClick={() => setPick(f)}
-                      className={`rounded-xs border px-1.5 py-0.5 text-[10.5px] ${f === floor ? 'border-fuchsia-400 bg-fuchsia-500/20 text-fuchsia-100' : e ? 'border-fuchsia-600 text-fuchsia-300' : 'border-zinc-700 text-zinc-400'}`}
+                      className={`rounded-xs border px-1.5 py-0.5 text-[10.5px] ${f === floor ? 'border-red-400 bg-red-500/20 text-red-100' : e ? 'border-red-600 text-red-300' : 'border-zinc-700 text-zinc-400'}`}
                     >
                       {floorLabel(f)} {n ? `· ${n}명` : ''}
                     </button>
@@ -366,7 +366,7 @@ export function CrewTrackingWorkspace({ incident, by }: { incident: IncidentStat
                   </div>
                   <div className="mt-1 flex flex-wrap gap-1">
                     {a.rollCall.map((r) => (
-                      <span key={r.id} className={`rounded-xs px-1.5 py-0.5 text-[10.5px] ${isEmergency(r.status) ? 'bg-fuchsia-600/30 text-fuchsia-100' : 'bg-zinc-800 text-zinc-300'}`}>
+                      <span key={r.id} className={`rounded-xs px-1.5 py-0.5 text-[10.5px] ${isEmergency(r.status) ? 'bg-red-600/30 text-red-100' : 'bg-zinc-800 text-zinc-300'}`}>
                         {r.label} · {floorLabel(r.floor)} {r.place}
                       </span>
                     ))}

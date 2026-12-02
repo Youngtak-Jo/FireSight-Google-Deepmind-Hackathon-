@@ -1,4 +1,5 @@
 import { crewShort } from '../lib/crew';
+import { VehicleArt, type VehicleArtKind } from './VehicleArt';
 import * as React from 'react';
 import {
   Navigation,
@@ -399,10 +400,11 @@ export function MdtWorkspace({ incident }: { incident: IncidentState }) {
                 key={u.callSign}
                 type="button"
                 onClick={() => setCallSign(u.callSign)}
-                className={`shrink-0 rounded-md border px-3 py-2 text-sm font-bold ${
-                  callSign === u.callSign ? 'border-amber-400 bg-amber-500 text-black' : 'border-zinc-700 bg-zinc-900 text-zinc-200'
+                className={`flex shrink-0 flex-col items-center rounded-md border px-2 pb-1 pt-0.5 text-sm font-bold ${
+                  callSign === u.callSign ? 'border-red-600 bg-red-600/15 text-zinc-50 ring-2 ring-red-600' : 'border-zinc-700 bg-zinc-900 text-zinc-200'
                 }`}
               >
+                <VehicleArt kind={u.kind as VehicleArtKind} width={64} />
                 {u.callSign}
               </button>
             ))}
@@ -538,6 +540,7 @@ export function MdtWorkspace({ incident }: { incident: IncidentState }) {
             <div className="grid grid-cols-3 gap-2" data-testid="mdt-eta">
               <div className="col-span-2 rounded-lg border border-red-500/50 bg-red-950/30 p-3">
                 <div className="flex items-center gap-1.5 text-xs font-semibold text-red-300">
+                  <VehicleArt kind={data.unit.kind} width={56} />
                   <Clock className="h-3.5 w-3.5" /> 긴급 기동 예상 ({data.unit.callSign} → {data.destination.label})
                 </div>
                 <div className="text-4xl font-black tracking-tight">{fmt(plan.best.emergencyS)}</div>

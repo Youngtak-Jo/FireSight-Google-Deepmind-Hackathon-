@@ -155,18 +155,19 @@ function Body({ kind }: { kind: VehicleArtKind }) {
       );
     case 'investigation':
     default:
+      // 화재조사차: 노란색 소형 SUV
       return (
         <g>
-          <path d="M14,14 h66 q12,0 20,10 l6,2 v14 h-92 z" fill="#fafafa" stroke="#a1a1aa" strokeWidth={0.8} />
-          {[20, 38, 56].map((x) => (
-            <rect key={x} x={x} y={17} width={15} height={8} rx={1} fill={GLASS} />
-          ))}
-          <path d="M76,17 h4 q8,0 13,7 h-17 z" fill={GLASS} />
-          <rect x={14} y={27} width={92} height={3.5} fill={RED} />
-          <text x={42} y={37} fontSize={6.5} fontWeight={800} fill={RED}>
+          <path d="M16,24 l10,-11 h44 q6,0 10,6 l6,5 h10 q8,0 9,8 v8 h-89 z" fill="#f5c518" stroke="#b8860b" strokeWidth={0.8} />
+          <path d="M29,15.5 h17 v8 h-24 z" fill={GLASS} />
+          <path d="M49,15.5 h20 q4,0 7,4 l3,4 h-30 z" fill={GLASS} />
+          <rect x={30} y={9} width={34} height={2.5} rx={1} fill="#52525b" />
+          <LightBar x={40} y={5.5} />
+          <rect x={16} y={31} width={89} height={3} fill={RED} />
+          <text x={24} y={30} fontSize={6.5} fontWeight={800} fill="#7c2d12">
             화재조사 15
           </text>
-          <LightBar x={46} y={10.5} />
+          <rect x={101} y={27} width={3} height={3} fill="#fde68a" />
         </g>
       );
   }
@@ -179,10 +180,11 @@ const WHEELS: Record<VehicleArtKind, number[]> = {
   rescue: [22, 64, 96],
   ambulance: [24, 92],
   command: [26, 92],
-  investigation: [30, 90],
+  investigation: [32, 88],
 };
 
-export function VehicleArt({ kind, className, title, width = 120 }: { kind: VehicleArtKind; className?: string; title?: string; width?: number }) {
+export function VehicleArt({ kind: rawKind, className, title, width = 120 }: { kind: VehicleArtKind; className?: string; title?: string; width?: number }) {
+  const kind: VehicleArtKind = rawKind in WHEELS ? rawKind : 'pump';
   return (
     <svg viewBox="-4 0 124 54" width={width} height={(width * 54) / 124} className={className} role="img" aria-label={title ?? VEHICLE_KIND_LABEL[kind]}>
       <rect x={0} y={50} width={116} height={1.5} rx={0.75} fill="#000" opacity={0.12} />

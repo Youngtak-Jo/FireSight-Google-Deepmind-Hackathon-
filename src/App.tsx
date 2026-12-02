@@ -27,6 +27,7 @@ import { MdtWorkspace } from './components/MdtWorkspace';
 import { TacticsWorkspace } from './components/TacticsWorkspace';
 import { VideoCommandWorkspace } from './components/VideoCommandWorkspace';
 import { CrewTrackingWorkspace } from './components/CrewTrackingWorkspace';
+import { VehicleArt } from './components/VehicleArt';
 import { BuildingReferenceView } from './components/BuildingReferenceView';
 import { CallerPerspectiveView } from './components/CallerPerspectiveView';
 import { Kr119IntakeChecklist } from './components/Kr119IntakeChecklist';
@@ -734,7 +735,7 @@ export default function App() {
               onClick={() => setMobileTab('crew')}
               data-testid="mobile-tab-crew"
               className={`flex-1 inline-flex items-center justify-center gap-1 rounded-sm py-1 text-xs font-medium ${
-                mobileTab === 'crew' ? 'bg-fuchsia-500 text-black font-semibold' : (incident.crewAssessment?.emergencies ? 'text-fuchsia-300 animate-pulse' : 'text-zinc-400')
+                mobileTab === 'crew' ? 'bg-red-500 text-black font-semibold' : (incident.crewAssessment?.emergencies ? 'text-red-300 animate-pulse' : 'text-zinc-400')
               }`}
             >
               <Footprints className="h-3.5 w-3.5" />
@@ -828,7 +829,7 @@ export default function App() {
                       : 'bg-zinc-900 text-zinc-300 hover:bg-zinc-800'
                   }`}
                 >
-                  <MapIcon className="h-3.5 w-3.5 text-sky-400" />
+                  <VehicleArt kind="command" width={30} className="shrink-0" />
                   지도·출동 경로
                 </button>
                 <button
@@ -854,7 +855,7 @@ export default function App() {
                       : 'bg-zinc-900 text-zinc-300 hover:bg-zinc-800'
                   }`}
                 >
-                  <Siren className="h-3.5 w-3.5 text-red-400" />
+                  <VehicleArt kind="pump" width={30} className="shrink-0" />
                   MDT 긴급 경로
                 </button>
                 <button
@@ -897,14 +898,14 @@ export default function App() {
                   data-testid="workspace-mode-crew"
                   className={`inline-flex items-center gap-1.5 rounded-sm px-2.5 py-1 text-xs font-medium transition ${
                     workspaceMode === 'crew'
-                      ? 'bg-fuchsia-500 text-black font-semibold'
+                      ? 'bg-red-500 text-black font-semibold'
                       : 'bg-zinc-900 text-zinc-300 hover:bg-zinc-800'
                   }`}
                 >
-                  <Footprints className="h-3.5 w-3.5 text-fuchsia-300" />
+                  <VehicleArt kind="rescue" width={30} className="shrink-0" />
                   대원 위치·RIT
                   {(incident.crewAssessment?.emergencies ?? 0) + (incident.phoneLocate?.members.filter((m) => m.status === 'missing').length ?? 0) > 0 && (
-                    <span className="ml-0.5 animate-pulse rounded-full bg-fuchsia-600 px-1.5 text-[10px] font-bold text-white">
+                    <span className="ml-0.5 animate-pulse rounded-full bg-red-600 px-1.5 text-[10px] font-bold text-white">
                       {(incident.crewAssessment?.emergencies ?? 0) + (incident.phoneLocate?.members.filter((m) => m.status === 'missing').length ?? 0)}
                     </span>
                   )}

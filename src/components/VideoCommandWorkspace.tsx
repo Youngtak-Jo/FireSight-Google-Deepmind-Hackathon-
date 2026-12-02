@@ -17,7 +17,7 @@ import { SIGN_LABELS } from '../lib/fire-tactics';
 type FeedView = VideoFeed & { status: 'live' | 'stale' | 'offline' };
 
 const PRI_STYLE: Record<AlertPriority, { box: string; badge: string }> = {
-  mayday: { box: 'border-fuchsia-500 bg-fuchsia-600/20', badge: 'bg-fuchsia-600 text-white animate-pulse' },
+  mayday: { box: 'border-red-500 bg-red-600/20', badge: 'bg-red-600 text-white animate-pulse' },
   evacuate: { box: 'border-red-500 bg-red-600/20', badge: 'bg-red-600 text-white animate-pulse' },
   urgent: { box: 'border-red-500/60 bg-red-500/10', badge: 'bg-red-600 text-white' },
   important: { box: 'border-amber-500/50 bg-amber-500/5', badge: 'bg-amber-500 text-black' },
