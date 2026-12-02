@@ -30,6 +30,8 @@ import {
   type TacticItem,
 } from '../lib/fire-tactics';
 import { VictimSearchPanel } from './VictimSearchPanel';
+import { VehicleArt } from './VehicleArt';
+import type { Strategy } from '../lib/fire-tactics';
 
 const RISK_STYLE: Record<RiskLevel, { box: string; badge: string; label: string }> = {
   high: { box: 'border-red-500/60 bg-red-500/10', badge: 'bg-red-600 text-white', label: '높음' },
@@ -78,37 +80,64 @@ function Card({ icon, title, value, sub, tone = 'zinc', testId }: { icon: React.
 
 function RiskCard({ r }: { r: CrewRisk }) {
   const st = RISK_STYLE[r.level];
+  const high = r.level === 'high';
   return (
-    <div data-testid="tactics-risk" data-level={r.level} className={`rounded-sm border ${st.box} p-2`}>
-      <div className="flex items-center justify-between gap-2">
-        <span className="flex items-center gap-1.5 text-[12px] font-semibold text-zinc-100">
-          {r.level === 'high' && <TriangleAlert className="h-3.5 w-3.5 text-red-400" />}
+    <div data-testid="tactics-risk" data-level={r.level} className={`overflow-hidden rounded-sm border ${high ? 'border-2 border-black' : st.box}`}>
+      {/* 높음은 도로 '주의' 표지처럼 노란 띠 + 검은 삼각형 */}
+      <div className={`flex items-center justify-between gap-2 px-2 py-1 ${high ? 'bg-[#f5c518] text-black' : ''}`}>
+        <span className={`flex items-center gap-1.5 text-[12.5px] font-bold ${high ? 'text-black' : 'text-zinc-100'}`}>
+          {high && (
+            <svg width="18" height="16" viewBox="0 0 18 16" aria-hidden="true">
+              <path d="M9 1 L17 15 H1 Z" fill="#000" />
+              <path d="M9 4.5 L14.3 13.6 H3.7 Z" fill="#f5c518" />
+              <rect x="8.2" y="7" width="1.6" height="3.6" fill="#000" />
+              <rect x="8.2" y="11.4" width="1.6" height="1.5" fill="#000" />
+            </svg>
+          )}
           {r.name}
         </span>
-        <span className={`rounded-xs px-1.5 py-px text-[9px] font-bold ${st.badge}`}>위험 {st.label}</span>
+        <span className={`rounded-xs px-1.5 py-px text-[9.5px] font-bold ${high ? 'bg-black text-[#f5c518]' : st.badge}`}>위험 {st.label}</span>
       </div>
-      {r.observed.length > 0 && (
-        <div className="mt-1 rounded-xs bg-red-600/20 px-1.5 py-0.5 text-[10px] font-semibold text-red-200">
-          현장 징후 보고: {r.observed.join(', ')}
+      <div className="px-2 pb-2">
+        {r.observed.length > 0 && (
+          <div className="mt-1 rounded-xs bg-red-600 px-1.5 py-0.5 text-[10.5px] font-bold text-white">현장 징후 보고: {r.observed.join(', ')}</div>
+        )}
+        <ul className="mt-1 space-y-0.5 text-[10px] leading-snug text-zinc-400">
+          {r.why.map((w) => (
+            <li key={w}>· {w}</li>
+          ))}
+        </ul>
+        <div className="mt-1 text-[10px] text-zinc-300">
+          <span className="font-semibold text-zinc-200">지켜볼 징후 </span>
+          {r.watchFor.join(' · ')}
         </div>
-      )}
-      <ul className="mt-1 space-y-0.5 text-[10px] leading-snug text-zinc-400">
-        {r.why.map((w) => (
-          <li key={w}>· {w}</li>
-        ))}
-      </ul>
-      <div className="mt-1 text-[10px] text-zinc-300">
-        <span className="font-semibold text-zinc-200">지켜볼 징후 </span>
-        {r.watchFor.join(' · ')}
+        <ol className="mt-1 space-y-0.5 text-[10.5px] leading-snug text-zinc-200">
+          {r.actions.map((a, i) => (
+            <li key={a}>
+              {i + 1}. {a}
+            </li>
+          ))}
+        </ol>
+        <Basis items={r.basis} />
       </div>
-      <ol className="mt-1 space-y-0.5 text-[10.5px] leading-snug text-zinc-200">
-        {r.actions.map((a, i) => (
-          <li key={a}>
-            {i + 1}. {a}
-          </li>
-        ))}
-      </ol>
-      <Basis items={r.basis} />
+    </div>
+  );
+}
+
+const STRATEGY_ORDER: Strategy[] = ['offensive', 'offensive_defense', 'defensive_offense', 'defensive'];
+
+/** 전략 4단계 눈금 — 지금 전략을 빨간 칸으로 */
+function StrategyGauge({ value }: { value: Strategy }) {
+  return (
+    <div className="flex overflow-hidden rounded-sm border border-zinc-700" role="img" aria-label={`전략 ${STRATEGY_LABEL[value]}`}>
+      {STRATEGY_ORDER.map((k) => (
+        <span
+          key={k}
+          className={`px-2 py-1 text-[11px] font-bold ${k === value ? 'bg-red-600 text-white' : 'bg-zinc-900 text-zinc-500'}`}
+        >
+          {STRATEGY_LABEL[k]}
+        </span>
+      ))}
     </div>
   );
 }
@@ -119,7 +148,7 @@ function TacticRow({ t, n }: { t: TacticItem; n: number }) {
       <div className="flex items-start gap-2">
         <span
           className={`mt-px flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[10px] font-bold ${
-            t.priority === 1 ? 'bg-orange-500 text-black' : t.priority === 2 ? 'bg-zinc-700 text-zinc-100' : 'bg-zinc-800 text-zinc-400'
+            t.priority === 1 ? 'bg-red-600 text-white' : t.priority === 2 ? 'bg-zinc-700 text-zinc-100' : 'bg-zinc-800 text-zinc-400'
           }`}
         >
           {n}
@@ -128,7 +157,7 @@ function TacticRow({ t, n }: { t: TacticItem; n: number }) {
           <div className="flex flex-wrap items-center gap-1.5">
             <span className="text-[12px] font-semibold text-zinc-100">{t.title}</span>
             <span className={`rounded-xs border px-1 py-px text-[9px] ${TEAM_STYLE[t.team]}`}>{t.team}</span>
-            {t.priority === 1 && <span className="text-[9px] font-semibold text-orange-300">우선</span>}
+            {t.priority === 1 && <span className="text-[9px] font-semibold text-red-400">우선</span>}
           </div>
           <p className="mt-0.5 text-[10.5px] leading-snug text-zinc-300">{t.detail}</p>
           <Basis items={t.basis} />
@@ -225,7 +254,7 @@ export function TacticsWorkspace({ incident, reporter }: { incident: IncidentSta
       <div className="flex flex-wrap items-start justify-between gap-2 border-b border-zinc-800 pb-2">
         <div className="min-w-0">
           <div className="flex items-center gap-2">
-            <Swords className="h-4 w-4 text-orange-400" />
+            <Swords className="h-4 w-4 text-red-500" />
             <h2 className="text-sm font-semibold text-zinc-100">진압 전술 · 구조대 위험요인</h2>
             <span className="text-[10px] text-zinc-500">
               {new Date(a.generatedAt).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit', hour12: false })} 분석
@@ -233,9 +262,10 @@ export function TacticsWorkspace({ incident, reporter }: { incident: IncidentSta
           </div>
           <div className="mt-0.5 text-[11px] text-zinc-400">{a.location}</div>
           <div className="mt-1.5 flex flex-wrap items-center gap-2">
-            <span data-testid="tactics-strategy" className="rounded-sm bg-orange-500 px-2 py-0.5 text-[12px] font-bold text-black">
+            <span data-testid="tactics-strategy" className="sr-only">
               전략: {STRATEGY_LABEL[a.strategy.value]}
             </span>
+            <StrategyGauge value={a.strategy.value} />
             <span className="text-[10.5px] text-zinc-300">{a.strategy.label.split(' — ')[1]}</span>
             <span className="font-mono text-[9px] text-zinc-500">{a.strategy.basis}</span>
             {highRisks > 0 && (
@@ -331,8 +361,8 @@ export function TacticsWorkspace({ incident, reporter }: { incident: IncidentSta
       {/* 진압대 권고 | 구조대 위험요인 */}
       <div className="mt-3 grid grid-cols-1 gap-3 xl:grid-cols-2">
         <section>
-          <h3 className="mb-1.5 flex items-center gap-1.5 text-[12px] font-semibold text-orange-300">
-            <Flame className="h-3.5 w-3.5" /> 진압대 권고 기법 <span className="font-normal text-zinc-500">(우선순위 순)</span>
+          <h3 className="mb-1.5 flex items-center gap-1.5 border-b-2 border-red-600 pb-1 text-[12.5px] font-bold text-zinc-100">
+            <VehicleArt kind="pump" width={44} /> 진압대 권고 기법 <span className="font-normal text-zinc-500">(우선순위 순)</span>
           </h3>
           <div className="space-y-1.5">
             {suppression.map((t, i) => (
@@ -341,8 +371,8 @@ export function TacticsWorkspace({ incident, reporter }: { incident: IncidentSta
           </div>
         </section>
         <section>
-          <h3 className="mb-1.5 flex items-center gap-1.5 text-[12px] font-semibold text-sky-300">
-            <LifeBuoy className="h-3.5 w-3.5" /> 구조대 작전 중 위험요인 <span className="font-normal text-zinc-500">(SOP 210 특수현상 등)</span>
+          <h3 className="mb-1.5 flex items-center gap-1.5 border-b-2 border-[#f28c1e] pb-1 text-[12.5px] font-bold text-zinc-100">
+            <VehicleArt kind="rescue" width={44} /> 구조대 작전 중 위험요인 <span className="font-normal text-zinc-500">(SOP 210 특수현상 등)</span>
           </h3>
           <div className="space-y-1.5">
             {a.crewRisks.map((r) => (

@@ -19,6 +19,7 @@ import type { IncidentState, StagingCandidate, NearbyFireStation } from '../lib/
 import { windFromToKo, degToKo, STAGING_STATUS_KO, PLACED_BY_KO } from '../lib/ko-terms';
 import { PlacementDetail, VerdictBadge, type StagingSitePatch } from './PlacementPanel';
 import { DispatchRoster } from './DispatchRoster';
+import { useDayMode } from '../lib/day-mode';
 import { VehicleArt } from './VehicleArt';
 
 export function MapWorkspace({
@@ -41,6 +42,11 @@ export function MapWorkspace({
   onSwitchTo3D?: () => void;
   onUpdateStagingSite?: (stagingId: string, patch: StagingSitePatch) => void;
 }) {
+  const day = useDayMode();
+  // 주간: 종이 지도 색 / 야간: 어두운 상황판 색
+  const MP = day
+    ? { bg: '#f5f3ee', grid: '#e7e3da', water: '#d3e8f7', waterEdge: '#93c5fd', road: '#d9d5cc', road2: '#e6e2da', lane: '#a8a29e', label: '#57534e', label2: '#78716c', text: '#27272a', textSel: '#b45309', outline: '#ffffff' }
+    : { bg: '#090d16', grid: '#1e293b', water: '#0c192c', waterEdge: '#1e3a5f', road: '#27272a', road2: '#1e293b', lane: '#3f3f46', label: '#94a3b8', label2: '#64748b', text: '#d4d4d8', textSel: '#fde68a', outline: '#09090b' };
   const [selectedMarkerId, setSelectedMarkerId] = React.useState<string>('incident-building');
   const [zoom, setZoom] = React.useState<number>(1);
   const [pan, setPan] = React.useState<{ x: number; y: number }>({ x: 0, y: 0 });
@@ -166,7 +172,7 @@ export function MapWorkspace({
       </div>
 
       {/* Main Dark-Mode Tactical Geospatial Map Viewport */}
-      <div className="relative flex-1 overflow-hidden bg-[#090d16]">
+      <div className="relative flex-1 overflow-hidden" style={{ background: MP.bg }}>
         <svg
           viewBox="0 0 880 600"
           data-testid="geospatial-map-svg"
@@ -177,7 +183,7 @@ export function MapWorkspace({
               <path
                 d="M 44 0 L 0 0 0 44"
                 fill="none"
-                stroke="#1e293b"
+                stroke={MP.grid}
                 strokeWidth="0.8"
               />
             </pattern>
@@ -189,14 +195,14 @@ export function MapWorkspace({
           </defs>
 
           {/* Coordinate Grid Background */}
-          <rect width="880" height="600" fill="#090d16" />
+          <rect width="880" height="600" fill={MP.bg} />
           <rect width="880" height="600" fill="url(#map-grid)" />
 
           {/* Tancheon Stream / Samseong-dong East Corridor Geometry */}
           <polygon
             points="730,0 880,0 880,600 795,600"
-            fill="#0c192c"
-            stroke="#1e3a5f"
+            fill={MP.water}
+            stroke={MP.waterEdge}
             strokeWidth="1.5"
           />
           <text
@@ -211,14 +217,14 @@ export function MapWorkspace({
           </text>
 
           {/* Major Arterial Road Network around 417 Yeongdong-daero (Gangnam-gu) */}
-          <g stroke="#1e293b" strokeLinecap="round">
+          <g stroke={MP.road2} strokeLinecap="round">
             {/* Yeongdong-daero (8-Lane N-S Primary Arterial) */}
             <line
               x1={buildingPt.x + road.e * zoom}
               y1="0"
               x2={buildingPt.x + road.e * zoom}
               y2="600"
-              stroke="#27272a"
+              stroke={MP.road}
               strokeWidth={28 * zoom}
             />
             <line
@@ -226,7 +232,7 @@ export function MapWorkspace({
               y1="0"
               x2={buildingPt.x + road.e * zoom}
               y2="600"
-              stroke="#3f3f46"
+              stroke={MP.lane}
               strokeWidth="1.5"
               strokeDasharray="8 6"
             />
@@ -236,7 +242,7 @@ export function MapWorkspace({
               y1={buildingPt.y + road.n * zoom}
               x2="880"
               y2={buildingPt.y + road.n * zoom}
-              stroke="#27272a"
+              stroke={MP.road}
               strokeWidth={22 * zoom}
             />
             {/* Teheran-ro 108-gil (West/North FDC & Service Alley) */}
@@ -245,7 +251,7 @@ export function MapWorkspace({
               y1="0"
               x2={buildingPt.x + road.w * zoom}
               y2="600"
-              stroke="#1e293b"
+              stroke={MP.road2}
               strokeWidth={14 * zoom}
             />
             <line
@@ -253,7 +259,7 @@ export function MapWorkspace({
               y1={buildingPt.y + road.s * zoom}
               x2="880"
               y2={buildingPt.y + road.s * zoom}
-              stroke="#1e293b"
+              stroke={MP.road2}
               strokeWidth={15 * zoom}
             />
           </g>
@@ -262,7 +268,7 @@ export function MapWorkspace({
           <text
             x={buildingPt.x + (road.e + 20) * zoom}
             y="185"
-            fill="#94a3b8"
+            fill={MP.label}
             fontFamily="IBM Plex Mono, monospace"
             fontSize="11"
             fontWeight="600"
@@ -273,7 +279,7 @@ export function MapWorkspace({
           <text
             x="120"
             y={buildingPt.y + (road.n - 13) * zoom}
-            fill="#94a3b8"
+            fill={MP.label}
             fontFamily="IBM Plex Mono, monospace"
             fontSize="10"
             fontWeight="600"
@@ -283,7 +289,7 @@ export function MapWorkspace({
           <text
             x={isCoexMap ? buildingPt.x + 30 * zoom : buildingPt.x - 185 * zoom}
             y={buildingPt.y + (isCoexMap ? road.s - 8 : 64) * zoom}
-            fill="#64748b"
+            fill={MP.label2}
             fontFamily="IBM Plex Mono, monospace"
             fontSize="10"
           >
@@ -293,7 +299,7 @@ export function MapWorkspace({
             <text
               x="120"
               y={buildingPt.y + (road.s + 20) * zoom}
-              fill="#94a3b8"
+              fill={MP.label}
               fontFamily="IBM Plex Mono, monospace"
               fontSize="10"
               fontWeight="600"
@@ -305,7 +311,7 @@ export function MapWorkspace({
             <text
               x={buildingPt.x + (road.w - 17) * zoom}
               y="185"
-              fill="#94a3b8"
+              fill={MP.label}
               fontFamily="IBM Plex Mono, monospace"
               fontSize="10"
               fontWeight="600"
@@ -483,7 +489,7 @@ export function MapWorkspace({
                       ? '#ef4444'
                       : stg.placement?.verdict === '조건부'
                         ? '#fbbf24'
-                        : '#09090b'
+                        : MP.outline
                   }
                   strokeWidth={stg.placement && stg.placement.verdict !== '적합' ? 2.5 : 2}
                 />
@@ -491,7 +497,7 @@ export function MapWorkspace({
                   x={alignEnd ? offsetX - 13 : offsetX + 13}
                   y={offsetY + 4}
                   textAnchor={alignEnd ? 'end' : 'start'}
-                  fill={isSelected ? '#fde68a' : '#d4d4d8'}
+                  fill={isSelected ? MP.textSel : MP.text}
                   fontFamily="IBM Plex Mono, monospace"
                   fontSize="10"
                   fontWeight="600"

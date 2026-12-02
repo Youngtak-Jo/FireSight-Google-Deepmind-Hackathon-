@@ -206,3 +206,12 @@ export function VehicleBadge({ kind, callSign, sub, width = 96 }: { kind: Vehicl
     </div>
   );
 }
+
+/** 서울 무선 호출명 끝말로 차량 종류 추정 (삼성펌프·삼성탱크·삼성100·삼성구급·강남10·강남15) */
+export function unitKindFromName(text: string): { unit: string; kind: VehicleArtKind } | null {
+  const m = text.match(/([가-힣]{1,4})(펌프|탱크|구급|100|10|15)(?![0-9])/);
+  if (!m) return null;
+  const tail = m[2];
+  const kind: VehicleArtKind = tail === '펌프' ? 'pump' : tail === '탱크' ? 'tanker' : tail === '구급' ? 'ambulance' : tail === '100' ? 'rescue' : tail === '10' ? 'command' : 'investigation';
+  return { unit: m[1] + tail, kind };
+}

@@ -1,5 +1,6 @@
 import * as React from 'react';
 import * as THREE from 'three';
+import { useDayMode } from '../lib/day-mode';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import {
   Layers,
@@ -62,6 +63,27 @@ interface ProjectedLabel {
   elementRef: Selected3DElement;
 }
 
+/** 주간 화면용: 어두운 불투명 재질만 밝게 (색상은 유지, 밝기만 올림). 불·연기(투명·빛 재질)는 건드리지 않는다. */
+function brightenForDay(root: THREE.Object3D) {
+  const done = new Set<THREE.Material>();
+  const hsl = { h: 0, s: 0, l: 0 };
+  root.traverse((o) => {
+    const mesh = o as THREE.Mesh;
+    const mats = mesh.material ? (Array.isArray(mesh.material) ? mesh.material : [mesh.material]) : [];
+    for (const m of mats) {
+      if (done.has(m)) continue;
+      done.add(m);
+      if (!(m instanceof THREE.MeshStandardMaterial)) continue; // Physical 포함, Basic(빛·표시)·Sprite 제외
+      if (m.transparent && m.opacity < 0.9 && !(m instanceof THREE.MeshPhysicalMaterial)) continue;
+      m.color.getHSL(hsl);
+      if (hsl.l >= 0.45) continue;
+      // 진한 빨강·주황(소방차·화점 표시)은 채도가 높으니 덜 올린다
+      const lift = hsl.s > 0.5 ? 0.12 : 0.42;
+      m.color.setHSL(hsl.h, hsl.s * 0.85, Math.min(0.88, hsl.l + lift + hsl.l * 0.4));
+    }
+  });
+}
+
 export function ThreeSceneWorkspace({
   incident,
   selectedFloor,
@@ -86,6 +108,8 @@ export function ThreeSceneWorkspace({
   onStartDemoScenario?: (scenarioId: 'bradbury_mockup' | 'ferry_live' | 'coex_mockup') => void;
 }) {
   const mountRef = React.useRef<HTMLDivElement | null>(null);
+  const day = useDayMode();
+  const lightsRef = React.useRef<{ hemi: THREE.HemisphereLight; renderer: THREE.WebGLRenderer } | null>(null);
   const sceneRef = React.useRef<THREE.Scene | null>(null);
   const cameraRef = React.useRef<THREE.PerspectiveCamera | null>(null);
   const controlsRef = React.useRef<OrbitControls | null>(null);
@@ -245,6 +269,8 @@ export function ThreeSceneWorkspace({
     dirLight.shadow.mapSize.width = 1024;
     dirLight.shadow.mapSize.height = 1024;
     scene.add(dirLight);
+
+    lightsRef.current = { hemi: hemiLight, renderer };
 
     const fillLight = new THREE.DirectionalLight(0x60a5fa, 0.45);
     fillLight.position.set(34, 24, -22);
@@ -788,6 +814,8 @@ export function ThreeSceneWorkspace({
       root.add(arrowHelper);
     }
 
+    // 주간 화면: 어두운 재질(도로·바닥·벽)을 밝게 — 불·연기·표시물(빛나는 재질)은 그대로
+    if (day) brightenForDay(root);
     scene.add(root);
 
     // Expose deterministic scene debug hook for verification
@@ -817,7 +845,21 @@ export function ThreeSceneWorkspace({
     showStaging,
     scenarioMinutes,
     scenarioState,
+    day,
   ]);
+
+  // 주간/야간 하늘·조명
+  React.useEffect(() => {
+    const scene = sceneRef.current;
+    const l = lightsRef.current;
+    if (!scene || !l) return;
+    const sky = day ? 0xe8eef5 : 0x0b111e;
+    scene.background = new THREE.Color(sky);
+    scene.fog = new THREE.FogExp2(sky, day ? 0.004 : 0.0055);
+    l.hemi.groundColor = new THREE.Color(day ? 0x9ca3af : 0x1e293b);
+    l.hemi.intensity = day ? 1.25 : 0.95;
+    l.renderer.toneMappingExposure = day ? 1.05 : 1.18;
+  }, [day]);
 
   // Resolve currently inspected object details
   const inspectedDetails = React.useMemo(() => {

@@ -22,6 +22,7 @@ import {
   ChevronDown,
   ChevronRight,
 } from 'lucide-react';
+import { VehicleArt, unitKindFromName } from './VehicleArt';
 import {
   MessageScroller,
   Message,
@@ -947,17 +948,25 @@ function TimelineEventCard({
     icon: <User className="h-3.5 w-3.5 text-zinc-400" />,
     cardClass: 'border-zinc-800 bg-zinc-900/40',
   };
+  // 왼쪽 색 띠: 누가 말했는지 한눈에 (신고자 빨강 · 119 접수 주황 · AI 노랑 · 상황실 파랑 · 현장대원 초록)
+  const stripe =
+    { caller: 'border-l-red-600', call_taker: 'border-l-orange-500', firesight_ai: 'border-l-amber-400', dispatcher: 'border-l-sky-500', responder: 'border-l-emerald-500', research_orchestrator: 'border-l-amber-400' }[
+      event.speakerRole as string
+    ] ?? 'border-l-zinc-500';
+  // 호출명(삼성펌프·삼성100 등)이 보이면 그 차량 그림
+  const unitHit = event.speakerRole === 'responder' || event.speakerRole === 'dispatcher' ? unitKindFromName(`${event.speaker} ${event.text.slice(0, 40)}`) : null;
+  const headerIcon = unitHit ? <VehicleArt kind={unitHit.kind} width={34} className="shrink-0" /> : roleConfig.icon;
 
   return (
     <Message
       id={event.id}
-      className={`${roleConfig.cardClass} ${isObsolete ? 'opacity-60 border-dashed' : ''}`}
+      className={`${roleConfig.cardClass} border-l-4 ${stripe} ${isObsolete ? 'opacity-60 border-dashed' : ''}`}
     >
       <MessageHeader
         speaker={event.speaker}
         badge={isObsolete ? `${roleConfig.badge} (REV #${event.buildingRevision})` : roleConfig.badge}
         timestamp={event.createdAt}
-        icon={roleConfig.icon}
+        icon={headerIcon}
       />
 
       <MessageBubble isPartial={event.isPartial} className="text-xs">

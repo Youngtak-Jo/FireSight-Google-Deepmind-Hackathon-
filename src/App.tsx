@@ -28,6 +28,7 @@ import { TacticsWorkspace } from './components/TacticsWorkspace';
 import { VideoCommandWorkspace } from './components/VideoCommandWorkspace';
 import { CrewTrackingWorkspace } from './components/CrewTrackingWorkspace';
 import { VehicleArt } from './components/VehicleArt';
+import { DayModeContext } from './lib/day-mode';
 import { BuildingReferenceView } from './components/BuildingReferenceView';
 import { CallerPerspectiveView } from './components/CallerPerspectiveView';
 import { Kr119IntakeChecklist } from './components/Kr119IntakeChecklist';
@@ -427,6 +428,7 @@ export default function App() {
     : incident.callState.muted;
 
   return (
+    <DayModeContext.Provider value={dayMode}>
     <div className={`flex h-screen w-screen flex-col overflow-hidden bg-zinc-950 text-zinc-100 ${dayMode ? 'theme-119' : ''}`}>
       {/* Compact Application Header */}
       <header
@@ -1078,5 +1080,6 @@ export default function App() {
         onSubmitCorrection={handleSubmitCorrection}
       />
     </div>
+    </DayModeContext.Provider>
   );
 }

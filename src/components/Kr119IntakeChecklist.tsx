@@ -55,7 +55,7 @@ export function Kr119IntakeChecklist({ incident }: { incident: IncidentState }) 
   return (
     <div
       data-testid="kr119-intake-checklist"
-      className="shrink-0 border-b border-zinc-800 bg-zinc-900/50 px-3 py-2"
+      className="shrink-0 border-b border-l-4 border-zinc-800 border-l-red-600 bg-zinc-900/50 px-3 py-2"
     >
       <button
         type="button"
@@ -64,15 +64,16 @@ export function Kr119IntakeChecklist({ incident }: { incident: IncidentState }) 
         aria-expanded={expanded}
       >
         <span className="flex items-center gap-2">
-          <span className="text-xs font-semibold text-zinc-100">119 접수 체크리스트</span>
-          <span className="rounded-xs border border-zinc-700 bg-zinc-950 px-1.5 py-0.5 font-mono text-[10px] text-amber-300">
+          <span className="rounded-xs bg-red-600 px-1 text-[10px] font-black text-white">119</span>
+          <span className="text-xs font-bold text-zinc-100">접수 체크리스트</span>
+          <span className="rounded-xs border border-zinc-700 bg-zinc-950 px-1.5 py-0.5 font-mono text-[10px] font-bold text-red-400">
             {progress.coveredCount}/{progress.total}
           </span>
         </span>
         <span className="flex items-center gap-2">
           <span className="h-1.5 w-20 overflow-hidden rounded-full bg-zinc-800">
             <span
-              className="block h-full bg-emerald-500 transition-all"
+              className={`block h-full transition-all ${pct >= 100 ? 'bg-emerald-500' : 'bg-red-600'}`}
               style={{ width: `${pct}%` }}
             />
           </span>
@@ -114,10 +115,10 @@ export function Kr119IntakeChecklist({ incident }: { incident: IncidentState }) 
             })}
           </ol>
 
-          <div className="mt-2 rounded-md border border-zinc-800 bg-zinc-950/60 px-2 py-1.5 text-[11px]">
+          <div className="mt-2 rounded-r-md border border-l-4 border-zinc-800 border-l-amber-400 bg-zinc-950/60 px-2 py-1.5 text-[11px]">
             {progress.nextItem ? (
               <>
-                <span className="font-semibold text-amber-300">다음 질문 추천 · </span>
+                <span className="font-bold text-amber-500">다음 질문 추천 · </span>
                 <span className="text-zinc-200">{progress.nextItem.question}</span>
               </>
             ) : (
