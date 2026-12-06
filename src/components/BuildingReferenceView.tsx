@@ -14,6 +14,7 @@ import {
 } from '../lib/three-assets';
 import { floorLabelKo } from '../lib/ko-terms';
 import { COEX_MATERIAL_SPECS } from '../lib/coex-visuals';
+import { GURYONG_MATERIAL_SPECS } from '../lib/guryong-visuals';
 import type { IncidentState, SourceDocument } from '../lib/incident-engine';
 
 const BRADBURY_MATERIAL_SPECS = [
@@ -122,7 +123,9 @@ export function BuildingReferenceView({
     return pages.find((p) => p.pageNumber === selectedPlanPage) || pages[0];
   }, [floorplanSource, selectedPlanPage]);
 
-  const materialSpecs = visualAssets.isCoex
+  const materialSpecs = 'isGuryong' in visualAssets && visualAssets.isGuryong
+    ? GURYONG_MATERIAL_SPECS
+    : visualAssets.isCoex
     ? COEX_MATERIAL_SPECS
     : visualAssets.isFerry
       ? FERRY_MATERIAL_SPECS

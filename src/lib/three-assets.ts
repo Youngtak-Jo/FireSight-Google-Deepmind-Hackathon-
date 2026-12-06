@@ -3,6 +3,7 @@ import type { SceneSpec, FireSmokeZone } from './incident-engine';
 import { isCoexScene, createCoexUrbanEnvironment, createCoexExteriorShell } from './coex-3d.ts';
 import { isGuryongScene, createGuryongEnvironment } from './guryong-3d.ts';
 import { COEX_REFERENCE_PHOTOS, COEX_GEOCODE_MAP_URL } from './coex-visuals.ts';
+import { GURYONG_REFERENCE_PHOTOS, GURYONG_SITE_MAP_URL } from './guryong-visuals.ts';
 
 export interface BuildingReferencePhoto {
   id: string;
@@ -170,6 +171,18 @@ export const FERRY_GEOCODE_MAP_PREVIEW =
 
 export function getBuildingVisualAssets(buildingName?: string, address?: string) {
   const hay = `${buildingName || ''} ${address || ''}`.toLowerCase();
+  if (hay.includes('구룡마을') || hay.includes('개포동 567')) {
+    return {
+      isFerry: false,
+      isCoex: true,
+      isGuryong: true,
+      geocodeMapUrl: GURYONG_SITE_MAP_URL,
+      coordsLabel: '개포동 567-1 일원 · 북위 37.4706°, 동경 127.0572°',
+      geocodeLabel: '개포동 567-1 일원 · 북위 37.4706°, 동경 127.0572°',
+      referencePhotos: GURYONG_REFERENCE_PHOTOS,
+      photos: GURYONG_REFERENCE_PHOTOS,
+    };
+  }
   if (hay.includes('coex') || hay.includes('코엑스') || hay.includes('영동대로 513')) {
     return {
       isFerry: false,

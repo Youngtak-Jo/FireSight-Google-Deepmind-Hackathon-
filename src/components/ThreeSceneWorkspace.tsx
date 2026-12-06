@@ -1106,10 +1106,19 @@ export function ThreeSceneWorkspace({
                 3D 건물 재구성 대기 중
               </h3>
               <p className="mt-1.5 text-xs leading-relaxed text-zinc-400">
-                119 신고 접수와 AI 건물 조사를 기다리는 중입니다. <span className="text-red-300 font-semibold">데모 3</span>은 코엑스몰 지하 화재 한국 시나리오입니다. <span className="text-zinc-200 font-semibold">데모 1</span>은 준비된 자료를 단계마다 약 2.8초 간격으로 보여주고, <span className="text-sky-300 font-semibold">데모 2</span>는 <span className="text-sky-200 font-semibold">gemini-4-argon</span>으로 구글 검색·사진 분석·지도 API를 실제로 실행합니다.
+                119 신고 접수와 AI 건물 조사를 기다리는 중입니다. <span className="text-red-300 font-semibold">데모 4</span>는 구룡마을 판잣집 화재·대원 고립 RIT, <span className="text-red-300 font-semibold">데모 3</span>은 코엑스몰 지하 화재 한국 시나리오입니다. <span className="text-zinc-200 font-semibold">데모 1</span>은 준비된 자료를 단계마다 약 2.8초 간격으로 보여주고, <span className="text-sky-300 font-semibold">데모 2</span>는 <span className="text-sky-200 font-semibold">gemini-4-argon</span>으로 구글 검색·사진 분석·지도 API를 실제로 실행합니다.
               </p>
               {onStartDemoScenario && (
                 <div className="mt-4 flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:justify-center">
+                  <button
+                    type="button"
+                    onClick={() => onStartDemoScenario('guryong_mockup')}
+                    data-testid="canvas-start-demo-guryong"
+                    className="inline-flex items-center justify-center gap-1.5 rounded-md border border-red-500/60 bg-red-600 px-3.5 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-red-500"
+                  >
+                    <Flame className="h-3.5 w-3.5" />
+                    데모 4: 구룡마을 판잣집 화재
+                  </button>
                   <button
                     type="button"
                     onClick={() => onStartDemoScenario('coex_mockup')}
