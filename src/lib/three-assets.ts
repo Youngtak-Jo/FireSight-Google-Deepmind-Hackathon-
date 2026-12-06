@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { SceneSpec, FireSmokeZone } from './incident-engine';
 import { isCoexScene, createCoexUrbanEnvironment, createCoexExteriorShell } from './coex-3d.ts';
+import { isGuryongScene, createGuryongEnvironment } from './guryong-3d.ts';
 import { COEX_REFERENCE_PHOTOS, COEX_GEOCODE_MAP_URL } from './coex-visuals.ts';
 
 export interface BuildingReferencePhoto {
@@ -697,6 +698,8 @@ export function createBuildingExteriorShell(
   mode: 'cutaway' | 'full_exterior' | 'wireframe'
 ): THREE.Group {
   if (isCoexScene(spec)) return createCoexExteriorShell(spec, mode);
+  // 구룡마을: 큰 건물 외벽 없이 판잣집이 환경 안에 그려짐
+  if (isGuryongScene(spec)) return new THREE.Group();
   const group = new THREE.Group();
   group.name = 'building_exterior_shell';
 
@@ -1242,6 +1245,7 @@ export function createBuildingExteriorShell(
  */
 export function createUrbanContextEnvironment(spec: SceneSpec): THREE.Group {
   if (isCoexScene(spec)) return createCoexUrbanEnvironment(spec);
+  if (isGuryongScene(spec)) return createGuryongEnvironment(spec);
   const urban = new THREE.Group();
   urban.name = 'urban_context_environment';
 

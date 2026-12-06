@@ -371,7 +371,7 @@ export interface IncidentState {
   buildingRevision: number;
   title: string;
   status: 'standby' | 'active_intake' | 'researching' | 'monitoring';
-  demoScenarioId?: 'standby' | 'bradbury_mockup' | 'ferry_live' | 'coex_mockup';
+  demoScenarioId?: 'standby' | 'bradbury_mockup' | 'ferry_live' | 'coex_mockup' | 'guryong_mockup';
   demoRunning?: boolean;
   demoStepIndex?: number;
   demoTotalSteps?: number;

@@ -321,7 +321,7 @@ export default function App() {
   }, []);
 
   const handleStartDemo = React.useCallback(
-    async (scenario: 'bradbury_mockup' | 'ferry_live' | 'coex_mockup') => {
+    async (scenario: 'bradbury_mockup' | 'ferry_live' | 'coex_mockup' | 'guryong_mockup') => {
       setSelectedFloor('all');
       setSelected3DElement(null);
       setWorkspaceMode('3d');
@@ -330,6 +330,8 @@ export default function App() {
         setResponderName('SFFD Truck 1 · Capt. Vance');
       } else if (scenario === 'coex_mockup') {
         setResponderName('삼성펌프 · 선착대');
+      } else if (scenario === 'guryong_mockup') {
+        setResponderName('개포펌프 · 선착대');
       } else {
         setResponderName('LAFD Engine 3 · Capt. Rivera');
       }

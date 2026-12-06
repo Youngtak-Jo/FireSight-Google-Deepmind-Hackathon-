@@ -83,6 +83,8 @@ export interface CrewPhone {
   lastReport?: { x: number; z: number; floor: number; label: string; at: string };
   /** 시연에서만: 실제 위치 (오차 확인용) */
   demoTruth?: { x: number; z: number; floor: number };
+  /** 시연에서만: 모의 응답을 매번 같게 (재현용 난수 씨앗) */
+  demoSeed?: number;
   status: 'ok' | 'missing' | 'found' | 'exited';
   missingSince?: string;
   fixes: CarrierFix[];
@@ -329,8 +331,8 @@ export function searchArea(scene: SceneSpec, m: CrewPhone, origin: { lat: number
 /* ───────────── 시연용 모의 통신사 응답 ───────────── */
 
 export interface SimEnvironment {
-  /** 지하·실내·실외 */
-  setting: 'underground' | 'indoor' | 'outdoor';
+  /** 지하·실내·실외·판잣집(얇은 단층 가건물 — 위성 신호가 약하게나마 들어옴) */
+  setting: 'underground' | 'indoor' | 'outdoor' | 'shack';
   /** 건물 전원 (와이파이 공유기) */
   powerOn: boolean;
   hybridRegion: boolean;
@@ -369,6 +371,12 @@ export function simulateCarrierFixes(
   const out: CarrierFix[] = [];
   for (const method of methodsFor(device, env.hybridRegion)) {
     if (method === 'gps') {
+      if (env.setting === 'shack') {
+        // 단층 가건물 지붕(비닐·떡솜)은 위성 신호를 일부 통과 — 정확도는 실외보다 나쁨 (가정)
+        const acc = 16 + r() * 8;
+        out.push({ method, ok: true, ...draw(acc), accuracyM: Math.round(acc), at, responseSec: 4 });
+        continue;
+      }
       if (env.setting !== 'outdoor') {
         out.push({ method, ok: false, reason: env.setting === 'underground' ? '지하 — 위성 신호 없음' : '실내 — 위성 신호 약함', at, responseSec: 30 });
         continue;
@@ -379,14 +387,14 @@ export function simulateCarrierFixes(
         out.push({ method, ok: false, reason: '주변 와이파이 신호 없음 (전원 차단 추정)', at, responseSec: 10 });
         continue;
       }
-      const acc = env.setting === 'outdoor' ? 17.1 : 20 + r() * 8;
+      const acc = env.setting === 'outdoor' || env.setting === 'shack' ? 17.1 + r() * 6 : 20 + r() * 8;
       out.push({ method, ok: true, ...draw(acc), accuracyM: Math.round(acc), at, responseSec: 3 });
     } else if (method === 'hybrid') {
       const acc = 15;
       out.push({ method, ok: true, ...draw(acc), accuracyM: acc, floor: r() < 0.85 ? truth.floor : truth.floor + (r() < 0.5 ? -1 : 1), at, responseSec: 5 });
     } else {
       // 지하·실내 기지국: 중계기·인빌딩 안테나 위치가 잡혀 평균보다 크게 (가정)
-      const acc = env.setting === 'outdoor' ? 22 : env.setting === 'indoor' ? 45 : 70 + r() * 40;
+      const acc = env.setting === 'outdoor' ? 22 : env.setting === 'shack' ? 30 + r() * 15 : env.setting === 'indoor' ? 45 : 70 + r() * 40;
       out.push({ method, ok: true, ...draw(acc), accuracyM: Math.round(acc), at, responseSec: 1.9 });
     }
   }
