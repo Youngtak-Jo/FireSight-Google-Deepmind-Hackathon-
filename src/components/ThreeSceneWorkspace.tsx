@@ -105,7 +105,7 @@ export function ThreeSceneWorkspace({
   isDispatcher: boolean;
   onSelectStagingCandidate?: (stagingId: string, status: 'selected' | 'candidate') => void;
   onPlaceCustomStaging?: (type: 'truck_staging' | 'medical_post', localPos: [number, number, number]) => void;
-  onStartDemoScenario?: (scenarioId: 'bradbury_mockup' | 'ferry_live' | 'coex_mockup') => void;
+  onStartDemoScenario?: (scenarioId: 'bradbury_mockup' | 'ferry_live' | 'coex_mockup' | 'guryong_mockup') => void;
 }) {
   const mountRef = React.useRef<HTMLDivElement | null>(null);
   const day = useDayMode();

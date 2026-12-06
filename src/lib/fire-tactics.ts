@@ -583,14 +583,15 @@ export function judgeCrewRisks(
   }
 
   // 6. 가스 폭발
-  if (labels.has('가스 배관·화구') || c.signs.has('gas_smell')) {
+  const lpgCans = has(c.text, /LPG\s*통|가스통/);
+  if (labels.has('가스 배관·화구') || c.signs.has('gas_smell') || lpgCans) {
     const obs = observedOf(c, ['gas_smell']);
     const shut = has(c.text, /가스[^.\n]{0,8}(차단\s*완료|차단됨|잠금\s*확인)/);
     risks.push({
       id: 'gas',
-      name: '가스 누출·폭발',
-      level: raise(shut ? 'low' : 'medium', obs),
-      why: [shut ? '가스 차단 보고됨' : '도시가스·LPG 배관 — 차단 확인 안 됨'],
+      name: lpgCans ? 'LPG통 폭발' : '가스 누출·폭발',
+      level: raise(lpgCans ? 'high' : shut ? 'low' : 'medium', obs),
+      why: [lpgCans ? '집마다 LPG통 — 열을 받으면 폭발·화염 분출 (판자촌 화재 때 폭발음 다수 보도)' : shut ? '가스 차단 보고됨' : '도시가스·LPG 배관 — 차단 확인 안 됨'],
       watchFor: ['가스 냄새', '배관·화구 주변 불꽃이 꺼지지 않음'],
       observed: obs,
       actions: [
@@ -632,6 +633,10 @@ export function judgeCrewRisks(
     if (has(ctype, /트러스|샌드위치|벽돌|조적|목조|가연성\s*외장/)) {
       level = 'medium';
       why.push('붕괴에 약한 구조');
+    }
+    if (has(ctype, /떡솜|판잣집|가건물|비닐/)) {
+      level = 'high';
+      why.push('떡솜·비닐 경량 지붕 — 불타면 바로 내려앉아 진입 대원 퇴로 차단 (SOP 204)');
     }
     if (c.elapsedMin !== null && c.elapsedMin >= 30 && c.flames) {
       level = 'medium';

@@ -73,7 +73,7 @@ export function ConversationTimeline({
   onFocus3DElement: (floor?: number, element?: Selected3DElement) => void;
   onTriggerResearch?: () => void;
   onOpenBuildingReference?: () => void;
-  onStartDemo?: (scenario: 'bradbury_mockup' | 'ferry_live' | 'coex_mockup') => void;
+  onStartDemo?: (scenario: 'bradbury_mockup' | 'ferry_live' | 'coex_mockup' | 'guryong_mockup') => void;
   onResetStandby?: () => void;
 }) {
   const [draft, setDraft] = React.useState('');
@@ -229,6 +229,18 @@ export function ConversationTimeline({
           <div className="flex items-center gap-1">
             <button
               type="button"
+              onClick={() => onStartDemo('guryong_mockup')}
+              data-testid="subheader-demo-guryong"
+              className={`rounded-xs border px-1.5 py-0.5 font-mono text-[10px] transition ${
+                incident.demoScenarioId === 'guryong_mockup'
+                  ? 'border-red-500/60 bg-red-500/20 text-red-200 font-semibold'
+                  : 'border-zinc-800 bg-zinc-900 text-zinc-400 hover:text-zinc-200'
+              }`}
+            >
+              데모 4: 구룡마을
+            </button>
+            <button
+              type="button"
               onClick={() => onStartDemo('coex_mockup')}
               data-testid="subheader-demo-coex"
               className={`rounded-xs border px-1.5 py-0.5 font-mono text-[10px] transition ${
@@ -307,6 +319,22 @@ export function ConversationTimeline({
 
             {onStartDemo && (
               <div className="space-y-2.5 pt-1">
+                <button
+                  type="button"
+                  onClick={() => onStartDemo('guryong_mockup')}
+                  data-testid="chat-start-demo-guryong"
+                  className="w-full text-left rounded-md border border-red-500/50 bg-red-950/25 hover:bg-red-950/45 p-3 transition group"
+                >
+                  <div className="flex items-center justify-between">
+                    <span className="font-mono text-[10px] font-semibold uppercase text-red-300">▶ 데모 4 시작 · 판자촌 화재·RIT</span>
+                    <span className="rounded-xs bg-red-500 px-2 py-0.5 font-mono text-[10px] font-bold text-black">API 키 없이 실행</span>
+                  </div>
+                  <div className="mt-1 text-xs font-bold text-zinc-100">구룡마을 2지구 판잣집 화재 (서울 강남구 개포동)</div>
+                  <p className="mt-0.5 text-[11px] text-zinc-400">
+                    가상 시뮬레이션 · 구조대상자 20명(고령자 다수), 떡솜·비닐 지붕·LPG통, 소방차 마을 안 진입 불가. 배치도는 시연용 가정.
+                  </p>
+                </button>
+
                 <button
                   type="button"
                   onClick={() => onStartDemo('coex_mockup')}

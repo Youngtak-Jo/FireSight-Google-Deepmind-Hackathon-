@@ -33,6 +33,7 @@ import {
 } from './src/lib/evidence-generator.ts';
 import { createCoexIncidentState } from './src/lib/coex-scenario.ts';
 import { coexSceneForPhase, COEX_RESPONSE_LEVELS } from './src/lib/coex-dispatch.ts';
+import { createGuryongIncidentState, guryongSceneForPhase, GURYONG_RESPONSE_LEVELS, GURYONG_INCIDENT_ID } from './src/lib/guryong-scenario.ts';
 import { buildLiveOverview } from './src/lib/live-traffic.ts';
 import {
   KR119_CALL_TAKER_RULES,
@@ -642,7 +643,11 @@ async function carrierLocate(m: CrewPhone): Promise<CarrierFix[]> {
   const at = new Date(now).toISOString();
   if (m.demo && m.demoTruth && incidentState.building) {
     await new Promise((r) => setTimeout(r, 1200));
-    return simulateCarrierFixes(m.demoTruth, m.device, { setting: m.demoTruth.floor < 0 ? 'underground' : 'indoor', ...phoneDemoEnv }, incidentState.building.coordinates, now, (now / 1000) | 0);
+    const setting = incidentState.id === GURYONG_INCIDENT_ID ? 'shack' : m.demoTruth.floor < 0 ? 'underground' : 'indoor';
+    // 시연 대원은 씨앗을 고정해 같은 결과가 나오게 (조회할 때마다 다음 값)
+    const nth = m.fixes.filter((f) => f.method === 'cell').length;
+    const seed = m.demoSeed !== undefined ? m.demoSeed * 1000 + nth * 30 : (now / 1000) | 0;
+    return simulateCarrierFixes(m.demoTruth, m.device, { setting, ...phoneDemoEnv }, incidentState.building.coordinates, now, seed);
   }
   const url = process.env.PHONE_LOCATE_GATEWAY_URL;
   const phone = phoneBook[m.id]?.phone;
@@ -706,6 +711,7 @@ setInterval(() => {
 }, 5000).unref();
 
 function startPhoneDemo() {
+  if (incidentState.id === GURYONG_INCIDENT_ID) return startPhoneDemoGuryong();
   const st = phoneState();
   stopPhoneDemo();
   const now = Date.now();
@@ -758,6 +764,35 @@ function startPhoneDemo() {
     if (p) addEntry(p, source, text, { at: now - ago * 1000, by: source === 'manual' ? '통신담당' : undefined, auto: source !== 'manual', demo: true });
   }
   st.hybridRegion = phoneDemoEnv.hybridRegion;
+  crewDirty = true;
+}
+/** 데모 4 구룡마을: 진입 대원 명단 + 통신담당 진입 기록 (수서펌프 관창수가 2-08호 뒤편에서 고립되는 상황) */
+function startPhoneDemoGuryong() {
+  const st = phoneState();
+  stopPhoneDemo();
+  const now = Date.now();
+  // 전기 차단으로 마을 와이파이 꺼짐 (가정)
+  phoneDemoEnv = { powerOn: false, hybridRegion: false };
+  const base = () => ({ consent: true, fixes: [] as CarrierFix[], demo: true, status: 'ok' as const });
+  st.members.push(
+    { ...base(), id: 'demo-gr-suseo-nozzle', unit: '수서펌프', role: '관창수', maskedPhone: '010-****-0411', carrier: 'KT', device: 'android_domestic', demoTruth: { x: -3.5, z: -8.5, floor: 1 }, demoSeed: 25 },
+    { ...base(), id: 'demo-gr-suseo-assist', unit: '수서펌프', role: '관창보조', maskedPhone: '010-****-0412', carrier: 'SKT', device: 'iphone', demoTruth: { x: 2, z: 0, floor: 1 } },
+    { ...base(), id: 'demo-gr-gaepo-nozzle', unit: '개포펌프', role: '관창수', maskedPhone: '010-****-0101', carrier: 'LGU+', device: 'android_domestic', demoTruth: { x: -11, z: -1, floor: 1 } },
+    { ...base(), id: 'demo-gr-samseong100', unit: '삼성100', role: '구조대원', maskedPhone: '010-****-1001', carrier: 'SKT', device: 'android_domestic', demoTruth: { x: 5.5, z: -12, floor: 1 } }
+  );
+  st.hybridRegion = false;
+  const seed: Array<[string, EntrySource, number]> = [
+    ['개포펌프 3명 마을 입구 진입로 진입', 'manual', 9 * 60],
+    ['삼성100 4명 마을 입구 진입로 진입', 'naverworks', 7 * 60],
+    ['수서펌프 4명 마을 입구 진입로 진입', 'manual', 6 * 60],
+    ['강남10, 여기는 삼성100. 2-03호 판잣집 와상 할머니 들것 구조 중', 'radio', 4 * 60],
+    ['강남10, 여기는 수서펌프. 2-08호 판잣집 뒤편 도착, 잔불 진압 중', 'radio', 100],
+  ];
+  const ctx = entryCtx();
+  for (const [text, source, ago] of seed) {
+    const p = parseEntryText(text, ctx);
+    if (p) addEntry(p, source, text, { at: now - ago * 1000, by: source === 'manual' ? '통신담당' : undefined, auto: source !== 'manual', demo: true });
+  }
   crewDirty = true;
 }
 function stopPhoneDemo() {
@@ -1983,6 +2018,14 @@ async function startServer() {
       '⏳ FireSight AI is synthesizing HABS floor plans, exterior masonry cladding, and rescue access routes…',
     ctPartial: '⏳ AI Call-Taker is logging occupant locations & verifying stairwell access…',
   };
+  const GURYONG_DEMO_TEXTS: MockupDemoTexts = {
+    key: 'guryong',
+    ctPartialFirst: '⏳ 신고 내용을 분석하고 있습니다 — "구룡마을 2지구" 위치 확인 중…',
+    traceWave1: '⏳ AI 조사원 5명이 동시에 조사 중: 개포동 567-1 일원 위치, 마을 입구 진입로, 판잣집 자재·LPG 위험, 과거 화재 이력, 개포동 기상…',
+    traceWave2: '⏳ 위치와 기상(북서풍·건조) 확인 완료 — 떡솜·비닐 지붕 판잣집 배치와 위험요소를 분석하는 중…',
+    aiPartial: '⏳ FireSight AI가 구조대상자 20명의 구조 순서를 정리하는 중…',
+    ctPartial: '⏳ AI 접수요원이 구조대상자 위치를 기록하는 중…',
+  };
   const COEX_DEMO_TEXTS: MockupDemoTexts = {
     key: 'coex',
     ctPartialFirst: '⏳ 신고 내용을 분석하고 있습니다 — "코엑스몰 지하1층 식당가" 위치 확인 중…',
@@ -2003,9 +2046,16 @@ async function startServer() {
     const evts = targetState.timeline;
     const totalSteps = evts.length;
     // 코엑스: 대응 1단계 발령(상황실 지령) 전에는 최초 출동 차량만 장면에 보이게 한다
-    const isCoexDemo = texts.key === 'coex';
+    // 코엑스·구룡마을: 대응단계 발령 전에는 그 단계까지의 차량만 장면에 보이게 한다
+    const phaser =
+      texts.key === 'coex'
+        ? { forPhase: coexSceneForPhase, levels: COEX_RESPONSE_LEVELS, ids: { level1: 'evt-coex-dispatch-1', level2: 'evt-coex-dispatch-2' } }
+        : texts.key === 'guryong'
+          ? { forPhase: guryongSceneForPhase, levels: GURYONG_RESPONSE_LEVELS, ids: { level1: 'evt-gr-dispatch-1', level2: 'evt-gr-dispatch-2' } }
+          : null;
+    const isCoexDemo = !!phaser;
     let coexPhase: 'initial' | 'level1' | 'level2' = 'initial';
-    const phased = (scene: IncidentState['scene']) => (isCoexDemo ? coexSceneForPhase(scene, coexPhase) : scene);
+    const phased = (scene: IncidentState['scene']) => (phaser ? phaser.forPhase(scene, coexPhase) : scene);
 
     // Wait 2.6s after Caller's initial 911 report so viewer can read it clearly
     if (!(await sleepDemo(2600, runId))) return;
@@ -2131,16 +2181,16 @@ async function startServer() {
         createdAt: new Date().toISOString(),
       }).timeline;
 
-      if (isCoexDemo && (evt.id === 'evt-coex-dispatch-1' || evt.id === 'evt-coex-dispatch-2')) {
+      if (isCoexDemo && phaser && (evt.id === phaser.ids.level1 || evt.id === phaser.ids.level2)) {
         // 대응단계 발령: 해당 단계 추가 출동 차량(타관할 포함)을 장면에 반영
-        coexPhase = evt.id === 'evt-coex-dispatch-1' ? 'level1' : 'level2';
+        coexPhase = evt.id === phaser.ids.level1 ? 'level1' : 'level2';
         incidentState.responseLevel = {
-          ...COEX_RESPONSE_LEVELS[coexPhase],
+          ...phaser.levels[coexPhase],
           issuedAt: new Date().toISOString(),
         };
         incidentState.scene = {
           ...incidentState.scene,
-          stagingCandidates: coexSceneForPhase(targetState.scene, coexPhase).stagingCandidates,
+          stagingCandidates: phaser.forPhase(targetState.scene, coexPhase).stagingCandidates,
         };
       }
 
@@ -3848,19 +3898,23 @@ Keep it crisp, scannable, and grounded.`,
     const runId = activeDemoRunId;
     const { scenario, scenarioId = 'bradbury_mockup', instant = false } = req.body || {};
     const requestedScenario = scenario || scenarioId;
-    const resolvedScenario: 'bradbury_mockup' | 'ferry_live' | 'coex_mockup' =
+    const resolvedScenario: 'bradbury_mockup' | 'ferry_live' | 'coex_mockup' | 'guryong_mockup' =
       requestedScenario === 'ferry_live'
         ? 'ferry_live'
         : requestedScenario === 'coex_mockup'
           ? 'coex_mockup'
-          : 'bradbury_mockup';
+          : requestedScenario === 'guryong_mockup'
+            ? 'guryong_mockup'
+            : 'bradbury_mockup';
 
     const targetState =
       resolvedScenario === 'ferry_live'
         ? createFerryBuildingIncidentState()
         : resolvedScenario === 'coex_mockup'
           ? createCoexIncidentState()
-          : createInitialIncidentState();
+          : resolvedScenario === 'guryong_mockup'
+            ? createGuryongIncidentState()
+            : createInitialIncidentState();
 
     const totalSteps = targetState.timeline.length;
 
@@ -3893,7 +3947,9 @@ Keep it crisp, scannable, and grounded.`,
           ? 'Incoming 911 Call — San Francisco Embarcadero Structure Fire'
           : resolvedScenario === 'coex_mockup'
             ? '119 신고 접수 중 — 강남구 삼성동 코엑스몰 화재'
-            : 'Incoming 911 Call — Downtown Los Angeles Structure Fire',
+            : resolvedScenario === 'guryong_mockup'
+              ? '119 신고 접수 중 — 강남구 개포동 구룡마을 화재'
+              : 'Incoming 911 Call — Downtown Los Angeles Structure Fire',
       status: 'active_intake',
       demoScenarioId: resolvedScenario,
       demoRunning: true,
@@ -3908,7 +3964,7 @@ Keep it crisp, scannable, and grounded.`,
       facts: targetState.facts.slice(0, 1),
       timeline: [firstEvent],
       // 코엑스: 기본값(LA 날씨)이 잠깐 보이지 않도록 관할 지역 기상을 처음부터 표시
-      ...(resolvedScenario === 'coex_mockup' ? { weather: targetState.weather } : {}),
+      ...(resolvedScenario === 'coex_mockup' || resolvedScenario === 'guryong_mockup' ? { weather: targetState.weather } : {}),
     };
 
     broadcastStateUpdate(`demo_start_${resolvedScenario}_step_1`);
@@ -3917,6 +3973,8 @@ Keep it crisp, scannable, and grounded.`,
       void runFerryLiveResearchDemo(runId, targetState);
     } else if (resolvedScenario === 'coex_mockup') {
       void runBradburyMockupDemo(runId, targetState, COEX_DEMO_TEXTS);
+    } else if (resolvedScenario === 'guryong_mockup') {
+      void runBradburyMockupDemo(runId, targetState, GURYONG_DEMO_TEXTS);
     } else {
       void runBradburyMockupDemo(runId, targetState);
     }

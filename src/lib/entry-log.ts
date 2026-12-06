@@ -60,7 +60,7 @@ function roomKeys(r: SceneRoom): string[] {
   const keys = new Set<string>([norm(name)]);
   if (words.length >= 2) keys.add(norm(words.slice(-2).join('')));
   const last = words[words.length - 1];
-  if (last && last.length >= 2 && !/^(홀|구역|통로|매장|광장)$/.test(last)) keys.add(norm(last));
+  if (last && last.length >= 2 && !/^(홀|구역|통로|매장|광장|주택|판잣집|창고|골목)$/.test(last)) keys.add(norm(last));
   return [...keys].filter((k) => k.length >= 2);
 }
 

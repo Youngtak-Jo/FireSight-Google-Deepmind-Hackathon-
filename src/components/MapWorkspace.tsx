@@ -94,7 +94,17 @@ export function MapWorkspace({
 
   // 지도 위 도로 이름: 코엑스 데모는 실제 주변 도로, 그 외(기존 미국 데모)는 원래 표기 유지
   const isCoexMap = /코엑스|coex/i.test(`${incident.building?.name || ''} ${incident.building?.address || ''}`);
-  const mapLabels = isCoexMap
+  const isGuryongMap = /구룡마을/.test(`${incident.building?.name || ''} ${incident.building?.address || ''}`);
+  const mapLabels = isGuryongMap
+    ? {
+        east: '동측 마을길 (영동펌프)',
+        north: '양재대로 — 마을 입구 진입로 (소방차는 여기까지)',
+        south: '구룡산 (산림 연접부 · 산불 방어선)',
+        west: '서측 공터 진입로',
+        plaza: '마을 안길 (폭 약 3m · 소방차 진입 불가)',
+        stream: '',
+      }
+    : isCoexMap
     ? {
         east: '영동대로 (동문 GATE · 삼성펌프)',
         north: '봉은사로 (북문 GATE · 임시응급의료소)',
