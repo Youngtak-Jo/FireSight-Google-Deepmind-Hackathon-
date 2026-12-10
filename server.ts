@@ -42,7 +42,8 @@ import {
 } from './src/lib/kr119-intake.ts';
 import { withModelFallback } from './src/lib/gemini-fallback.ts';
 import { buildLocalAskAiAnswer } from './src/lib/ask-ai-local.ts';
-import { applyPlacementReview } from './src/lib/placement-review.ts';
+import { applyPlacementReview, applyArrivalGuide } from './src/lib/placement-review.ts';
+import { STAGING_AREA_ID, type ArrivalRecord } from './src/lib/arrival-placement.ts';
 import { hydrantDb, hydrantStateNear, loadHydrants } from './src/lib/hydrant-source.ts';
 import type { PedestrianLevel } from './src/lib/vehicle-placement.ts';
 import { busLaneDb, loadBusLanes, fetchKakaoAlternatives, searchEmergencyRooms } from './src/lib/mdt-source.ts';
@@ -236,6 +237,7 @@ function refreshPlacementReview() {
     hydrantCenterKey = key;
   }
   incidentState = applyPlacementReview(incidentState, lastPedestrianLevel);
+  incidentState = applyArrivalGuide(incidentState, lastPedestrianLevel);
 }
 
 /** 밀폐도·구조대상자·날씨·화재 성상·가연물이 바뀔 때마다 진압 전술·위험요인을 다시 분석 */
@@ -3076,6 +3078,82 @@ Keep it crisp, scannable, and grounded.`,
     incidentState = { ...incidentState, scene: { ...incidentState.scene, stagingCandidates }, revision: incidentState.revision + 1 };
     broadcastStateUpdate('staging_site_updated');
     res.json({ ok: true, placement: incidentState.scene.stagingCandidates[idx].placement });
+  });
+
+  // 선착대·후착대 도착·배치 기록 → 남은 차량 배치 안내 다시 계산
+  //  action: arrive(도착) · place(배치 완료, slotId를 주면 그 자리) · undo(기록 지우기) · reset(모두 지우기) · share(무전 안내를 공유 기록에 올림)
+  app.post('/api/placement/arrival', (req, res) => {
+    const { callSign, action, slotId } = req.body || {};
+    const now = new Date().toISOString();
+    const guide = incidentState.arrivalGuide;
+    const arrivals: Record<string, ArrivalRecord> = { ...(incidentState.arrivals ?? {}) };
+    if (action === 'reset') {
+      incidentState = { ...incidentState, arrivals: {}, revision: incidentState.revision + 1 };
+      broadcastStateUpdate('arrival_reset');
+      res.json({ ok: true });
+      return;
+    }
+    const item = guide?.items.find((i) => i.callSign === callSign);
+    if (typeof callSign !== 'string' || !item) {
+      res.status(404).json({ error: '출동 차량 목록에 없는 호출명입니다.' });
+      return;
+    }
+    const validSlot = (id: unknown): id is string =>
+      typeof id === 'string' && (id === STAGING_AREA_ID || incidentState.scene.stagingCandidates.some((s) => s.id === id));
+    if (slotId !== undefined && !validSlot(slotId)) {
+      res.status(400).json({ error: '없는 배치 자리입니다.' });
+      return;
+    }
+    const firstArrival = Object.keys(arrivals).length === 0;
+    let note: string | null = null;
+    if (action === 'arrive') {
+      if (!arrivals[callSign]) {
+        arrivals[callSign] = { callSign, status: 'arrived', arrivedAt: now, slotId: slotId ?? item.slotId ?? undefined };
+        note = `${firstArrival ? '🚒 선착대 도착' : '후착대 도착'} — ${callSign} → ${item.slotLabel}: ${item.position}`;
+      }
+    } else if (action === 'place') {
+      const prev = arrivals[callSign];
+      const target = slotId ?? prev?.slotId ?? item.slotId ?? undefined;
+      const offPlan = !!(target && item.slotId && target !== item.slotId);
+      arrivals[callSign] = {
+        callSign,
+        status: 'placed',
+        arrivedAt: prev?.arrivedAt ?? now,
+        placedAt: now,
+        slotId: target,
+        offPlan: offPlan || prev?.offPlan || undefined,
+      };
+      if (!prev && firstArrival) note = `🚒 선착대 도착·배치 — ${callSign}`;
+      if (offPlan) {
+        const label =
+          target === STAGING_AREA_ID
+            ? '자원대기소'
+            : incidentState.scene.stagingCandidates.find((s) => s.id === target)?.label.split('—')[0].trim() ?? target;
+        note = `${callSign} 안내와 다른 자리(${label})에 배치 — 남은 후착대 안내를 다시 계산했습니다`;
+      }
+    } else if (action === 'undo') {
+      delete arrivals[callSign];
+    } else if (action === 'share') {
+      note = `📻 배치 안내 — ${item.radio}`;
+    } else {
+      res.status(400).json({ error: 'action은 arrive·place·undo·reset·share 중 하나입니다.' });
+      return;
+    }
+    incidentState = { ...incidentState, arrivals, revision: incidentState.revision + 1 };
+    if (note) {
+      const evt: TimelineEvent = {
+        id: `evt-arrival-${callSign}-${action}-${Date.now()}`,
+        type: 'team_message',
+        speaker: action === 'share' ? '현장지휘관 (배치 안내)' : '차량 배치',
+        speakerRole: 'responder',
+        text: note,
+        createdAt: now,
+        buildingRevision: incidentState.buildingRevision,
+      };
+      incidentState.timeline = upsertTimelineEvent(incidentState.timeline, evt).timeline;
+    }
+    broadcastStateUpdate(`arrival_${action}`);
+    res.json({ ok: true, guide: incidentState.arrivalGuide });
   });
 
   // 현장 대원이 보고한 위험 징후·밀폐도·화재 단계를 반영해 진압 전술·위험요인을 다시 분석

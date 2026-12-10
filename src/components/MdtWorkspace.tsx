@@ -223,6 +223,26 @@ export function MdtWorkspace({ incident }: { incident: IncidentState }) {
   }, [liveCards]);
   const cards = liveCards.length ? liveCards : loadDispatchCards();
   const card = cards.find((c) => c.callSign === callSign) ?? null;
+  // 이 차의 배치 안내 (선착대·후착대, 도착 순서 기준)
+  const guide = incident.arrivalGuide?.items.find((i) => i.callSign === callSign) ?? null;
+  const [arriveBusy, setArriveBusy] = React.useState(false);
+  const reportArrival = React.useCallback(
+    async (action: 'arrive' | 'place') => {
+      if (!guide) return;
+      setArriveBusy(true);
+      try {
+        await fetch('/api/placement/arrival', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ callSign: guide.callSign, action }),
+        });
+        if (action === 'arrive') speak(`${guide.tag}. ${guide.slotLabel}. ${guide.position}.`);
+      } finally {
+        setArriveBusy(false);
+      }
+    },
+    [guide]
+  );
 
   React.useEffect(() => {
     if (!callSign && cards.length) setCallSign(cards[0].callSign);
@@ -284,7 +304,12 @@ export function MdtWorkspace({ incident }: { incident: IncidentState }) {
   // ---- 음성 안내·주행 시뮬레이션·GPS ----
   const line = React.useMemo(() => (data ? buildRouteLine(data.plan.best.segments) : null), [data]);
   const cues = React.useMemo(() => (data && line ? buildCues(data.plan, line) : []), [data, line]);
-  const arrivalText = data?.lastMile?.text;
+  const arrivalText = React.useMemo(() => {
+    const base = data?.lastMile?.text;
+    if (!guide || data?.mission === 'transport') return base;
+    const g = `배치 안내: ${guide.slotLabel}, ${guide.position}.`;
+    return base ? `${base} ${g}` : g;
+  }, [data, guide]);
 
   // 경로가 바뀌면 안내 상태 초기화
   React.useEffect(() => {
@@ -447,6 +472,59 @@ export function MdtWorkspace({ incident }: { incident: IncidentState }) {
           </div>
         )}
         {mission === 'transport' && hospitalNote && <div className="text-[11px] text-zinc-400">{hospitalNote}</div>}
+        {guide && mission === 'dispatch' && (
+          <div data-testid="mdt-placement" className="rounded-md border-2 border-red-500/70 bg-zinc-900 px-3 py-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className={`rounded px-2 py-0.5 text-xs font-black ${guide.tag === '선착대' ? 'bg-red-600 text-white' : 'border border-zinc-500 text-zinc-200'}`}>
+                {guide.tag} · {guide.order}번째 도착{guide.status === 'en_route' ? ' 예정' : ''}
+              </span>
+              <span className="text-xs text-zinc-400">{guide.dutyLabel}</span>
+              <span className="ml-auto text-xs font-semibold text-zinc-300">
+                {guide.status === 'en_route' ? '오는 중' : guide.status === 'arrived' ? '도착 · 배치 중' : '배치 완료'}
+              </span>
+            </div>
+            <div className="mt-1 text-xl font-black text-zinc-100" data-testid="mdt-placement-slot">
+              내 차 배치: {guide.slotLabel}
+            </div>
+            <div className="text-base font-semibold text-amber-200">{guide.position}</div>
+            {guide.keepClear.length > 0 && <div className="mt-0.5 text-sm text-zinc-200">비울 곳: {guide.keepClear.join(' · ')}</div>}
+            <div className={`text-sm ${guide.newClosure ? 'text-amber-200' : 'text-emerald-300'}`}>{guide.traffic}</div>
+            {guide.cautions.slice(0, 2).map((c) => (
+              <div key={c} className="text-sm text-amber-200">
+                ⚠ {c}
+              </div>
+            ))}
+            <div className="mt-1.5 flex flex-wrap gap-2">
+              {guide.status === 'en_route' && (
+                <button
+                  type="button"
+                  data-testid="mdt-arrive"
+                  disabled={arriveBusy}
+                  onClick={() => void reportArrival('arrive')}
+                  className="rounded-md bg-red-600 px-4 py-2 text-base font-black text-white hover:bg-red-500 disabled:opacity-50"
+                >
+                  현장 도착
+                </button>
+              )}
+              {guide.status === 'arrived' && (
+                <button
+                  type="button"
+                  data-testid="mdt-placed"
+                  disabled={arriveBusy}
+                  onClick={() => void reportArrival('place')}
+                  className="rounded-md bg-emerald-600 px-4 py-2 text-base font-black text-white hover:bg-emerald-500 disabled:opacity-50"
+                >
+                  안내대로 배치 완료
+                </button>
+              )}
+              {guide.status !== 'placed' && (
+                <span className="self-center text-xs text-zinc-400">
+                  도착을 누르면 다음 후착대 안내가 다시 계산되어 모든 화면에 공유됩니다
+                </span>
+              )}
+            </div>
+          </div>
+        )}
         {card && (
           <details data-testid="mdt-dispatch-card" className="rounded-md border border-zinc-700 bg-zinc-900/80 px-3 py-1.5 text-sm" open>
             <summary className="cursor-pointer font-bold">

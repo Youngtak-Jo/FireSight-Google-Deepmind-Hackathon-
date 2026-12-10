@@ -41,6 +41,8 @@ export interface RoadInfo {
   deadEnd?: boolean;
   /** 한쪽에 주차 차량이 늘어서 있음 (유효 폭 2m 감소) */
   parkedOneSide?: boolean;
+  /** 화재 현장 통제선 안쪽 길 — 일반 시민 통행은 이미 통제됨 (주민 대피 동선만 유지) */
+  insideCordon?: boolean;
 }
 
 export interface StagingSite {
@@ -459,7 +461,12 @@ export function assessPlacement(input: AssessInput, ctx: SiteContext): Placement
     : 0;
   let trafficImpact: PlacementAssessment['trafficImpact'] = '낮음';
   let trafficControl: string;
-  if (roadClass === '길' || lanesTotal == null) {
+  if (site.road.insideCordon) {
+    trafficImpact = '낮음';
+    trafficControl = keepsPassage
+      ? `${site.road.name} 통제선 안 — 소방 차량만 통행, 주민 대피 동선 유지`
+      : `${site.road.name} 통제선 안 — 이 뒤로 차량 진입 불가, 주민 대피는 걸어서 유지`;
+  } else if (roadClass === '길' || lanesTotal == null) {
     trafficImpact = keepsPassage ? '보통' : '높음';
     trafficControl = keepsPassage
       ? `${site.road.name} 한쪽 차로만 사용 — 일반 차량 서행 통과 가능`

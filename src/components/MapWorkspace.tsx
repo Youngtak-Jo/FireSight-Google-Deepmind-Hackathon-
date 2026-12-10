@@ -30,6 +30,7 @@ export function MapWorkspace({
   onPlaceCustomStaging,
   onSwitchTo3D,
   onUpdateStagingSite,
+  onOpenPlacementGuide,
 }: {
   incident: IncidentState;
   mapsApiKey: string | null;
@@ -41,6 +42,7 @@ export function MapWorkspace({
   ) => void;
   onSwitchTo3D?: () => void;
   onUpdateStagingSite?: (stagingId: string, patch: StagingSitePatch) => void;
+  onOpenPlacementGuide?: () => void;
 }) {
   const day = useDayMode();
   // 주간: 종이 지도 색 / 야간: 어두운 상황판 색
@@ -167,6 +169,16 @@ export function MapWorkspace({
             >
               <PlusCircle className="h-3 w-3 text-amber-400" />
               차량 배치 위치 제안
+            </button>
+          )}
+          {onOpenPlacementGuide && incident.arrivalGuide && (
+            <button
+              type="button"
+              onClick={onOpenPlacementGuide}
+              data-testid="map-open-placement-guide"
+              className="rounded-sm border border-red-500/50 bg-red-600 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-red-500"
+            >
+              선착대·후착대 배치 안내
             </button>
           )}
           {onSwitchTo3D && (

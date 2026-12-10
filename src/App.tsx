@@ -17,6 +17,7 @@ import {
   Swords,
   Video,
   Footprints,
+  Truck,
   Moon,
   Sun,
 } from 'lucide-react';
@@ -24,6 +25,7 @@ import { ConversationTimeline } from './components/ConversationTimeline';
 import { ThreeSceneWorkspace, type Selected3DElement } from './components/ThreeSceneWorkspace';
 import { MapWorkspace } from './components/MapWorkspace';
 import { MdtWorkspace } from './components/MdtWorkspace';
+import { PlacementGuideWorkspace } from './components/PlacementGuideWorkspace';
 import { TacticsWorkspace } from './components/TacticsWorkspace';
 import { VideoCommandWorkspace } from './components/VideoCommandWorkspace';
 import { CrewTrackingWorkspace } from './components/CrewTrackingWorkspace';
@@ -72,9 +74,9 @@ export default function App() {
   const [responderName, setResponderName] = React.useState<string>('펌프차 1 · 현장대원');
 
   // Workspace view mode (3D Scene, Building & Reference Photos, or Google Map)
-  const [workspaceMode, setWorkspaceMode] = React.useState<'3d' | 'building' | 'map' | 'live' | 'mdt' | 'tactics' | 'video' | 'crew'>('3d');
+  const [workspaceMode, setWorkspaceMode] = React.useState<'3d' | 'building' | 'map' | 'live' | 'mdt' | 'placement' | 'tactics' | 'video' | 'crew'>('3d');
   // Mobile tab when on narrow screens
-  const [mobileTab, setMobileTab] = React.useState<'timeline' | '3d' | 'building' | 'map' | 'mdt' | 'tactics' | 'video' | 'crew'>('timeline');
+  const [mobileTab, setMobileTab] = React.useState<'timeline' | '3d' | 'building' | 'map' | 'mdt' | 'placement' | 'tactics' | 'video' | 'crew'>('timeline');
 
   // Resizable left panel width percentage (scene gets most of the width by default: 36% chat / 64% scene)
   const [leftWidthPct, setLeftWidthPct] = React.useState<number>(36);
@@ -315,7 +317,7 @@ export default function App() {
 
   // 데스크톱 화면 전환 탭: 모바일 탭 상태(mobileTab)가 '3d' 등으로 남아 있으면 데스크톱에서도
   // 3D 화면이 고정되어 다른 탭이 안 열리는 문제가 있어, 데스크톱 전환 시 모바일 탭도 함께 맞춘다.
-  const switchDesktopWorkspace = React.useCallback((mode: '3d' | 'building' | 'map' | 'live' | 'mdt' | 'tactics' | 'video' | 'crew') => {
+  const switchDesktopWorkspace = React.useCallback((mode: '3d' | 'building' | 'map' | 'live' | 'mdt' | 'placement' | 'tactics' | 'video' | 'crew') => {
     setWorkspaceMode(mode);
     setMobileTab(mode === 'live' ? 'timeline' : mode);
   }, []);
@@ -714,6 +716,17 @@ export default function App() {
             </button>
             <button
               type="button"
+              onClick={() => setMobileTab('placement')}
+              data-testid="mobile-tab-placement"
+              className={`flex-1 inline-flex items-center justify-center gap-1 rounded-sm py-1 text-xs font-medium ${
+                mobileTab === 'placement' ? 'bg-red-500 text-white font-semibold' : 'text-zinc-400'
+              }`}
+            >
+              <Truck className="h-3.5 w-3.5" />
+              배치
+            </button>
+            <button
+              type="button"
               onClick={() => setMobileTab('tactics')}
               data-testid="mobile-tab-tactics"
               className={`flex-1 inline-flex items-center justify-center gap-1 rounded-sm py-1 text-xs font-medium ${
@@ -864,6 +877,24 @@ export default function App() {
                 </button>
                 <button
                   type="button"
+                  onClick={() => switchDesktopWorkspace('placement')}
+                  data-testid="workspace-mode-placement"
+                  className={`inline-flex items-center gap-1.5 rounded-sm px-2.5 py-1 text-xs font-medium transition ${
+                    workspaceMode === 'placement'
+                      ? 'bg-red-600 text-white font-semibold'
+                      : 'bg-zinc-900 text-zinc-300 hover:bg-zinc-800'
+                  }`}
+                >
+                  <VehicleArt kind="tanker" width={30} className="shrink-0" />
+                  차량 배치
+                  {incident.arrivalGuide?.nextUp && (
+                    <span className="ml-0.5 rounded-full bg-amber-500 px-1.5 text-[10px] font-bold text-black">
+                      {incident.arrivalGuide.items.filter((i) => i.status === 'arrived').length || '안내'}
+                    </span>
+                  )}
+                </button>
+                <button
+                  type="button"
                   onClick={() => switchDesktopWorkspace('tactics')}
                   data-testid="workspace-mode-tactics"
                   className={`inline-flex items-center gap-1.5 rounded-sm px-2.5 py-1 text-xs font-medium transition ${
@@ -983,6 +1014,12 @@ export default function App() {
                 </div>
               )}
 
+              {((workspaceMode === 'placement' && mobileTab === 'timeline') || mobileTab === 'placement') && (
+                <div className="w-full h-full overflow-hidden">
+                  <PlacementGuideWorkspace incident={incident} />
+                </div>
+              )}
+
               {((workspaceMode === 'video' && mobileTab === 'timeline') || mobileTab === 'video') && (
                 <div className="w-full h-full overflow-hidden">
                   <VideoCommandWorkspace incident={incident} by={perspective === 'responder' ? responderName : '현장지휘대'} />
@@ -1020,6 +1057,10 @@ export default function App() {
                         body: JSON.stringify({ stagingId, ...patch }),
                       })
                     }
+                    onOpenPlacementGuide={() => {
+                      setWorkspaceMode('placement');
+                      setMobileTab((t) => (t === 'timeline' ? t : 'placement'));
+                    }}
                     onSwitchTo3D={() => {
                       setWorkspaceMode('3d');
                       setMobileTab('3d');

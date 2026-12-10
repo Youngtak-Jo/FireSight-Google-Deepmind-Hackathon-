@@ -1,4 +1,5 @@
 import type { IncidentState } from './incident-engine.ts';
+import { buildArrivalGuide } from './arrival-placement.ts';
 import {
   reviewPlacements,
   type PedestrianLevel,
@@ -43,5 +44,21 @@ export function applyPlacementReview(state: IncidentState, pedestrianLevel: Pede
         review[s.id] ? { ...s, placement: review[s.id] } : s
       ),
     },
+  };
+}
+
+/** 도착 순서 기준 차량 배치 안내 (선착대·후착대)를 다시 계산한다 */
+export function applyArrivalGuide(state: IncidentState, pedestrianLevel: PedestrianLevel | null = null): IncidentState {
+  const hasUnits = state.scene.stagingCandidates.some((s) => (s.units ?? []).length > 0);
+  if (!hasUnits) return state.arrivalGuide ? { ...state, arrivalGuide: null } : state;
+  const commander = state.scene.stagingCandidates.flatMap((s) => s.units ?? []).find((u) => u.kind === 'command')?.callSign;
+  return {
+    ...state,
+    arrivalGuide: buildArrivalGuide({
+      stagingCandidates: state.scene.stagingCandidates,
+      ctx: siteContextFromState(state, pedestrianLevel),
+      arrivals: state.arrivals,
+      commanderCallSign: commander,
+    }),
   };
 }
