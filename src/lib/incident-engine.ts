@@ -6,6 +6,7 @@ import type { VideoFeed, CommandAlert } from './scene-video.ts';
 import type { CrewTrackingState, CrewTrackingAssessment } from './crew-tracking.ts';
 import type { PhoneLocateState, PhoneSearchArea } from './phone-locate.ts';
 import type { EntryLogItem } from './entry-log.ts';
+import type { ArrivalGuide, ArrivalRecord } from './arrival-placement.ts';
 import type { ClipReview } from './clip-review.ts';
 import type { VictimSearchAssessment } from './victim-search.ts';
 
@@ -400,6 +401,10 @@ export interface IncidentState {
   phoneAreas?: PhoneSearchArea[] | null;
   /** 대원군 진입 기록 (entry-log.ts, SOP 201 3.7) */
   entryLog?: EntryLogItem[] | null;
+  /** 차량 도착·배치 기록 (선착대·후착대, arrival-placement.ts) */
+  arrivals?: Record<string, ArrivalRecord> | null;
+  /** 도착 순서 기준 차량 배치 안내 (서버가 상태가 바뀔 때마다 다시 계산) */
+  arrivalGuide?: ArrivalGuide | null;
   callState: {
     active: boolean;
     muted: boolean;

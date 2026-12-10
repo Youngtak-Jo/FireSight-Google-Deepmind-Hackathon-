@@ -15,6 +15,7 @@
  */
 import { reconcilePeopleSummary, type IncidentState, type PersonLocationEntry, type ResearchTraceData, type ResponseLevelState, type ResponseUnit, type SceneFloor, type SceneRoom, type SceneSpec, type SourceDocument, type StagingCandidate, type NearbyFireStation } from './incident-engine.ts';
 import { crewShort } from './crew.ts';
+import type { StagingSite } from './vehicle-placement.ts';
 import { buildSchematicPlanSvg, svgToDataUrl } from './coex-visuals.ts';
 
 export const GURYONG_NAME = '구룡마을 2지구 주택가 (판잣집 밀집)';
@@ -209,7 +210,75 @@ function staging(id: string, type: StagingCandidate['type'], label: string, coor
   };
 }
 
+/**
+ * 배치 위치별 도로·공간 정보 (차량 배치 안내용) — 시연용 가정값.
+ * 양재대로는 왕복 8차로·보도 있음, 마을 안쪽 길은 좁고 보도 없음. 선착대가 무전으로 폭을 알려 주면 화면에서 고친다.
+ */
+export const GURYONG_SITES: Record<string, StagingSite> = {
+  'stg-gr-entry': {
+    road: { name: '마을 입구 진입로', roadClass: '길', widthM: 6, sidewalk: false, insideCordon: true },
+    approach: { fromRoad: '양재대로', fromLanesEachWay: 4, turnDeg: 90, cornerRadiusM: 3 },
+    side: 'north',
+    distanceToBuildingM: 12,
+    toEntranceM: 15,
+    curbLengthM: 30,
+    turnaround: false,
+    note: '폭 약 6m (시연 가정) — 현장 확인',
+  },
+  'stg-gr-west': {
+    road: { name: '서측 공터', roadClass: '광장', widthM: 12, sidewalk: false, insideCordon: true },
+    approach: { fromRoad: '마을 입구 진입로', fromWidthM: 6, turnDeg: 90, cornerRadiusM: 2 },
+    side: 'west',
+    distanceToBuildingM: 8,
+    toEntranceM: 12,
+    curbLengthM: 22,
+    turnaround: false,
+    note: '공터 — 회차 공간 협소 (시연 가정)',
+  },
+  'stg-gr-east': {
+    road: { name: '동측 마을길', roadClass: '길', widthM: 4, sidewalk: false, deadEnd: true, insideCordon: true },
+    approach: { fromRoad: '마을 입구 진입로', fromWidthM: 6, turnDeg: 90, cornerRadiusM: 0 },
+    side: 'east',
+    distanceToBuildingM: 6,
+    toEntranceM: 10,
+    curbLengthM: 18,
+    turnaround: false,
+    note: '폭 약 4m 막다른 길 (시연 가정)',
+  },
+  'stg-gr-south': {
+    road: { name: '구룡산 임도', roadClass: '길', widthM: 5, sidewalk: false, insideCordon: true },
+    side: 'south',
+    distanceToBuildingM: 15,
+    toEntranceM: 25,
+    curbLengthM: 30,
+    turnaround: false,
+    note: '산림 연접부 임도 (시연 가정)',
+  },
+  'stg-gr-command': {
+    road: { name: '양재대로', lanesEachWay: 4, sidewalk: true, crosswalkNear: true },
+    side: 'north',
+    distanceToBuildingM: 35,
+    toEntranceM: 45,
+    curbLengthM: 60,
+    turnaround: true,
+    note: '왕복 8차로 — 바깥 차로만 사용 (시연 가정)',
+  },
+  'stg-gr-med': {
+    road: { name: '양재대로', lanesEachWay: 4, sidewalk: true, busStopNear: true },
+    side: 'north',
+    distanceToBuildingM: 45,
+    toEntranceM: 60,
+    curbLengthM: 35,
+    turnaround: true,
+    note: '구룡마을 정류장 인근 (시연 가정)',
+  },
+};
+
 export function createGuryongStaging(): StagingCandidate[] {
+  return createGuryongStagingBase().map((s) => (GURYONG_SITES[s.id] ? { ...s, site: GURYONG_SITES[s.id] } : s));
+}
+
+function createGuryongStagingBase(): StagingCandidate[] {
   const c = GURYONG_COORDS;
   return [
     staging('stg-gr-entry', 'truck_staging', '마을 입구 진입로(출입구) — 양재대로 쪽, 소방차는 여기까지', { lat: c.lat + 0.0003, lng: c.lng + 0.00005 }, [5.5, 0, -24], GURYONG_UNITS.entry, ['골목 폭 약 2.5~3m — 소방차 마을 안 진입 불가, 수관 연장'], ['마을 안 소화전 사용 가능 여부 확인', '진입 대원 명단 기록 (SOP 201 3.7)']),
