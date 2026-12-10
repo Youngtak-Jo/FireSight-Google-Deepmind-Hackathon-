@@ -109,6 +109,15 @@ function GuideCard({
             <span className={`rounded-xs border px-1.5 py-0.5 text-[10px] font-semibold ${STATUS_STYLE[item.status]}`}>
               {STATUS_KO[item.status]}
             </span>
+            {item.autoArrived && item.status !== 'en_route' && (
+              <span
+                data-testid="guide-auto"
+                className="rounded-xs border border-sky-500/60 bg-sky-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-sky-300"
+                title="MDT 단말기 위치로 자동 감지한 도착"
+              >
+                위치 자동
+              </span>
+            )}
             {isNext && item.status === 'en_route' && (
               <span className="rounded-xs bg-amber-500 px-1.5 py-0.5 text-[10px] font-bold text-black">다음 도착</span>
             )}

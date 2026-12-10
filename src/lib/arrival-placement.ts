@@ -52,6 +52,8 @@ export interface ArrivalRecord {
   slotId?: string;
   /** 안내와 다른 자리에 세움 */
   offPlan?: boolean;
+  /** MDT 위치로 자동 감지한 도착 */
+  auto?: boolean;
 }
 
 export type Duty =
@@ -109,6 +111,12 @@ export interface GuideItem {
   dutyLabel: string;
   slotId: string | null;
   slotLabel: string;
+  /** 배치 자리 위치 (자동 현장 도착 감지용) */
+  slotCoordinates?: { lat: number; lng: number };
+  /** 자동 도착 반경 (m) — 자원대기소는 위치가 대략이라 넓게 */
+  arrivalRadiusM?: number;
+  /** 자동 감지로 도착 기록됨 */
+  autoArrived?: boolean;
   /** 자리 안에서 어디에 세우는지 */
   position: string;
   /** 지령 때 미리 정한 위치 */
@@ -910,6 +918,9 @@ export function buildArrivalGuide(input: GuideInput): ArrivalGuide {
       dutyLabel: DUTY_KO[duty],
       slotId: slot.id,
       slotLabel: slot.label,
+      slotCoordinates: slot.coordinates,
+      arrivalRadiusM: slot.virtual ? 100 : 50,
+      autoArrived: rec?.auto || undefined,
       position,
       plannedSlotId: plannedSlot?.id,
       plannedSlotLabel: plannedSlot?.label,

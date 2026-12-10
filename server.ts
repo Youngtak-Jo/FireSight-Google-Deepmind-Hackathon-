@@ -3083,7 +3083,7 @@ Keep it crisp, scannable, and grounded.`,
   // 선착대·후착대 도착·배치 기록 → 남은 차량 배치 안내 다시 계산
   //  action: arrive(도착) · place(배치 완료, slotId를 주면 그 자리) · undo(기록 지우기) · reset(모두 지우기) · share(무전 안내를 공유 기록에 올림)
   app.post('/api/placement/arrival', (req, res) => {
-    const { callSign, action, slotId } = req.body || {};
+    const { callSign, action, slotId, auto, distanceM, accuracyM } = req.body || {};
     const now = new Date().toISOString();
     const guide = incidentState.arrivalGuide;
     const arrivals: Record<string, ArrivalRecord> = { ...(incidentState.arrivals ?? {}) };
@@ -3108,8 +3108,22 @@ Keep it crisp, scannable, and grounded.`,
     let note: string | null = null;
     if (action === 'arrive') {
       if (!arrivals[callSign]) {
-        arrivals[callSign] = { callSign, status: 'arrived', arrivedAt: now, slotId: slotId ?? item.slotId ?? undefined };
-        note = `${firstArrival ? '🚒 선착대 도착' : '후착대 도착'} — ${callSign} → ${item.slotLabel}: ${item.position}`;
+        const isAuto = auto === true;
+        arrivals[callSign] = {
+          callSign,
+          status: 'arrived',
+          arrivedAt: now,
+          slotId: slotId ?? item.slotId ?? undefined,
+          ...(isAuto ? { auto: true } : {}),
+        };
+        const how = isAuto
+          ? ` (MDT 위치로 자동 감지${Number.isFinite(distanceM) ? ` · 배치 자리까지 약 ${Math.round(distanceM)}m` : ''}${Number.isFinite(accuracyM) ? ` · 정확도 ±${Math.round(accuracyM)}m` : ''})`
+          : '';
+        note = `${firstArrival ? '🚒 선착대 도착' : '후착대 도착'} — ${callSign} → ${item.slotLabel}: ${item.position}${how}`;
+      } else if (auto === true) {
+        // 이미 도착 기록이 있으면 자동 감지는 무시
+        res.json({ ok: true, already: true, guide });
+        return;
       }
     } else if (action === 'place') {
       const prev = arrivals[callSign];
@@ -3122,6 +3136,7 @@ Keep it crisp, scannable, and grounded.`,
         placedAt: now,
         slotId: target,
         offPlan: offPlan || prev?.offPlan || undefined,
+        auto: prev?.auto || undefined,
       };
       if (!prev && firstArrival) note = `🚒 선착대 도착·배치 — ${callSign}`;
       if (offPlan) {
@@ -3132,6 +3147,7 @@ Keep it crisp, scannable, and grounded.`,
         note = `${callSign} 안내와 다른 자리(${label})에 배치 — 남은 후착대 안내를 다시 계산했습니다`;
       }
     } else if (action === 'undo') {
+      if (arrivals[callSign]?.auto) note = `${callSign} 자동 도착 기록 취소 — 아직 도착 전`;
       delete arrivals[callSign];
     } else if (action === 'share') {
       note = `📻 배치 안내 — ${item.radio}`;
