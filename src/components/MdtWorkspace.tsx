@@ -1,4 +1,6 @@
 import { crewShort } from '../lib/crew';
+import { initialDetector, stepDetector, PHASE_KO, type ArrivalTarget, type DetectorPhase, type DetectorState, type PositionFix } from '../lib/auto-arrival';
+import { haversine } from '../lib/vehicle-placement';
 import { VehicleArt, type VehicleArtKind } from './VehicleArt';
 import * as React from 'react';
 import {
@@ -227,22 +229,117 @@ export function MdtWorkspace({ incident }: { incident: IncidentState }) {
   const guide = incident.arrivalGuide?.items.find((i) => i.callSign === callSign) ?? null;
   const [arriveBusy, setArriveBusy] = React.useState(false);
   const reportArrival = React.useCallback(
-    async (action: 'arrive' | 'place') => {
+    async (action: 'arrive' | 'place' | 'undo', extra?: Record<string, unknown>) => {
       if (!guide) return;
       setArriveBusy(true);
       try {
         await fetch('/api/placement/arrival', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ callSign: guide.callSign, action }),
+          body: JSON.stringify({ callSign: guide.callSign, action, ...extra }),
         });
-        if (action === 'arrive') speak(`${guide.tag}. ${guide.slotLabel}. ${guide.position}.`);
+        if (action === 'arrive')
+          speak(`${extra?.auto ? '현장 도착 자동 기록. ' : ''}${guide.tag}. ${guide.slotLabel}. ${guide.position}.`);
       } finally {
         setArriveBusy(false);
       }
     },
     [guide]
   );
+
+  // ---- 자동 현장 도착: 배치 자리 근처에 와서 멈추면 도착으로 기록 ----
+  const [autoOn, setAutoOn] = React.useState<boolean>(() => {
+    try {
+      return localStorage.getItem('firesight.mdt.autoArrive') !== 'off';
+    } catch {
+      return true;
+    }
+  });
+  const toggleAuto = () => {
+    setAutoOn((v) => {
+      try {
+        localStorage.setItem('firesight.mdt.autoArrive', v ? 'off' : 'on');
+      } catch {
+        /* 저장 못 해도 동작 */
+      }
+      return !v;
+    });
+  };
+  const [autoStatus, setAutoStatus] = React.useState<{
+    phase: DetectorPhase | 'no_permission' | 'waiting_fix' | 'paused';
+    distanceM?: number;
+    accuracyM?: number | null;
+    dwellLeftMs?: number | null;
+  } | null>(null);
+  const detectorRef = React.useRef<DetectorState>(initialDetector());
+  // 잘못된 자동 기록을 되돌리면, 그 자리를 한 번 벗어날 때까지 다시 감지하지 않는다
+  const pausedRef = React.useRef(false);
+  const sendingRef = React.useRef(false);
+  const target: ArrivalTarget | null =
+    guide?.slotCoordinates && mission === 'dispatch'
+      ? { ...guide.slotCoordinates, radiusM: guide.arrivalRadiusM ?? 50, label: guide.slotLabel }
+      : null;
+  const targetKey = target ? `${callSign}|${guide?.slotId}|${target.lat.toFixed(6)},${target.lng.toFixed(6)}` : '';
+  const autoActive = autoOn && !!target && guide?.status === 'en_route';
+  React.useEffect(() => {
+    detectorRef.current = initialDetector();
+    setAutoStatus(null);
+  }, [targetKey]);
+
+  const lastFixRef = React.useRef<{ fix: PositionFix; at: number } | null>(null);
+  const feedFix = React.useCallback(
+    (fix: PositionFix, repeat = false) => {
+      if (!autoActive || !target || !guide) return;
+      if (!repeat) lastFixRef.current = { fix, at: Date.now() };
+      if (pausedRef.current) {
+        const d = haversine(fix, target);
+        if (d > target.radiusM * 2) pausedRef.current = false;
+        else {
+          setAutoStatus({ phase: 'paused', distanceM: Math.round(d), accuracyM: fix.accuracyM });
+          return;
+        }
+      }
+      const r = stepDetector(detectorRef.current, fix, target);
+      detectorRef.current = r.state;
+      setAutoStatus({ phase: r.phase, distanceM: r.distanceM, accuracyM: fix.accuracyM, dwellLeftMs: r.dwellLeftMs });
+      if (r.arrivedNow && !sendingRef.current) {
+        sendingRef.current = true;
+        void reportArrival('arrive', { auto: true, distanceM: r.distanceM, accuracyM: fix.accuracyM ?? undefined }).finally(() => {
+          sendingRef.current = false;
+        });
+      }
+    },
+    [autoActive, target?.lat, target?.lng, target?.radiusM, guide, reportArrival]
+  );
+
+  // 화면이 갱신돼도 위치 감시를 다시 시작하지 않도록 최신 함수를 ref로 넘긴다
+  const feedRef = React.useRef(feedFix);
+  feedRef.current = feedFix;
+
+  // 단말기 위치 (경로 안내 GPS와 별개로 동작)
+  React.useEffect(() => {
+    if (!autoActive) return;
+    if (!('geolocation' in navigator)) {
+      setAutoStatus({ phase: 'no_permission' });
+      return;
+    }
+    setAutoStatus((s) => s ?? { phase: 'waiting_fix' });
+    const id = navigator.geolocation.watchPosition(
+      (pos) =>
+        feedRef.current({
+          lat: pos.coords.latitude,
+          lng: pos.coords.longitude,
+          accuracyM: pos.coords.accuracy,
+          speedMps: pos.coords.speed,
+          t: pos.timestamp || Date.now(),
+        }),
+      (err) => {
+        if (err.code === err.PERMISSION_DENIED) setAutoStatus({ phase: 'no_permission' });
+      },
+      { enableHighAccuracy: true, maximumAge: 1000, timeout: 20000 }
+    );
+    return () => navigator.geolocation.clearWatch(id);
+  }, [autoActive]);
 
   React.useEffect(() => {
     if (!callSign && cards.length) setCallSign(cards[0].callSign);
@@ -374,6 +471,27 @@ export function MdtWorkspace({ incident }: { incident: IncidentState }) {
     );
     return () => navigator.geolocation.clearWatch(id);
   }, [gpsOn, line, onProgress, voiceOn, load]);
+
+  // 주행 시뮬레이션 위치도 자동 도착 감지에 넣는다 (시연·훈련)
+  React.useEffect(() => {
+    if (!vehicle || gpsOn) return;
+    feedRef.current({ lat: vehicle[1], lng: vehicle[0], accuracyM: 5, t: Date.now() });
+  }, [vehicle, gpsOn]);
+  // 멈춰 있으면 단말기가 새 위치를 잘 안 보낸다. 새 위치가 2초 넘게 없고, 마지막 위치에서 단말기가
+  // 움직이는 속도를 알려 주지 않았으면 '그 자리에 서 있음'으로 보고 마지막 위치를 1초마다 다시 넣어
+  // 정차 시간이 흐르게 한다. (마지막 위치가 30초보다 오래됐거나 흐리면 넣지 않음)
+  React.useEffect(() => {
+    if (!autoActive) return;
+    const id = window.setInterval(() => {
+      const last = lastFixRef.current;
+      if (!last) return;
+      const age = Date.now() - last.at;
+      const deviceMoving = last.fix.speedMps != null && last.fix.speedMps > 2.5;
+      if (age < 2000 || age > 30000 || deviceMoving || (last.fix.accuracyM ?? 0) > 30) return;
+      feedRef.current({ ...last.fix, speedMps: null, t: Date.now() }, true);
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [autoActive]);
 
   const upcoming = along != null ? nextCue(cues, along) : null;
 
@@ -520,6 +638,60 @@ export function MdtWorkspace({ incident }: { incident: IncidentState }) {
               {guide.status !== 'placed' && (
                 <span className="self-center text-xs text-zinc-400">
                   도착을 누르면 다음 후착대 안내가 다시 계산되어 모든 화면에 공유됩니다
+                </span>
+              )}
+            </div>
+            <div className="mt-1.5 flex flex-wrap items-center gap-2 border-t border-zinc-800 pt-1.5 text-sm" data-testid="mdt-auto-arrival">
+              <button
+                type="button"
+                onClick={toggleAuto}
+                data-testid="mdt-auto-toggle"
+                className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-xs font-bold ${
+                  autoOn ? 'bg-sky-600 text-white' : 'border border-zinc-700 bg-zinc-900 text-zinc-300'
+                }`}
+              >
+                <LocateFixed className="h-3.5 w-3.5" />
+                자동 현장 도착 {autoOn ? '켜짐' : '꺼짐'}
+              </button>
+              {guide.status === 'en_route' && autoOn && (
+                <span data-testid="mdt-auto-status" className="text-xs text-zinc-300">
+                  {autoStatus?.phase === 'no_permission'
+                    ? '위치 권한이 없어 자동 도착을 쓸 수 없음 — 도착 버튼을 눌러 주세요'
+                    : autoStatus?.phase === 'paused'
+                      ? `자동 기록을 취소함 — 이 자리를 벗어났다 다시 오면 감지 (${autoStatus.distanceM}m)`
+                      : !autoStatus || autoStatus.phase === 'waiting_fix'
+                        ? '위치 받는 중…'
+                        : `${PHASE_KO[autoStatus.phase as DetectorPhase]} · 배치 자리까지 ${
+                            autoStatus.distanceM! >= 1000 ? `${(autoStatus.distanceM! / 1000).toFixed(1)}km` : `${autoStatus.distanceM}m`
+                          }${autoStatus.accuracyM != null ? ` · 정확도 ±${Math.round(autoStatus.accuracyM)}m` : ''}${
+                            autoStatus.phase === 'dwelling' && autoStatus.dwellLeftMs != null
+                              ? ` · ${Math.ceil(autoStatus.dwellLeftMs / 1000)}초 더 정차하면 도착`
+                              : ''
+                          }`}
+                </span>
+              )}
+              {guide.status === 'en_route' && autoOn && (
+                <span className="w-full text-[11px] text-zinc-500">
+                  배치 자리 {guide.arrivalRadiusM ?? 50}m 안에서 멈추면(시속 9km 이하 8초) 자동으로 도착을 기록합니다. 지나가거나 반경 밖 신호 대기는 도착이 아닙니다.
+                </span>
+              )}
+              {guide.autoArrived && guide.status !== 'en_route' && (
+                <span data-testid="mdt-auto-recorded" className="text-xs text-sky-200">
+                  위치로 자동 기록됨
+                  {guide.arrivedAt ? ` (${new Date(guide.arrivedAt).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' })})` : ''} — 아직 도착 전이면{' '}
+                  <button
+                    type="button"
+                    data-testid="mdt-auto-undo"
+                    disabled={arriveBusy}
+                    onClick={() => {
+                      pausedRef.current = true;
+                      detectorRef.current = initialDetector();
+                      void reportArrival('undo');
+                    }}
+                    className="font-bold text-amber-300 underline"
+                  >
+                    되돌리기
+                  </button>
                 </span>
               )}
             </div>
